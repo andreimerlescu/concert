@@ -2,7 +2,7 @@
 
 All notable changes to `clients/php` are documented in this file.
 
-## [0.3.0] - 2026-11-26
+## [1.0.0] - 2026-11-26
 
 ### Added
 - Composer-ready PSR-7/PSR-15 library (`composer.json`, namespace `Concert\`).

@@ -1,6 +1,6 @@
 # Running WordPress & WooCommerce Directly on `wpconcert` + PHP-FPM (Zero Caddy / Nginx / Apache)
 
-`wpconcert` (built with `go build -tags wordpress ./cmd/wpconcert`, or included inside `econcert`) is Concert `v0.3.0`'s dedicated **complete front-door web server** for WordPress & WooCommerce hosts directly in front of `php-fpm`—with **zero** blockchain, gRPC, or enterprise mesh bloat.
+`wpconcert` (built with `go build -tags wordpress ./cmd/wpconcert`, or included inside `econcert`) is Concert `v1.0.0`'s dedicated **complete front-door web server** for WordPress & WooCommerce hosts directly in front of `php-fpm`—with **zero** blockchain, gRPC, or enterprise mesh bloat.
 
 ```text
 Internet (:80)   ──▶ wpconcert HTTP Redirect + ACME HTTP-01 (http_listen :80)

@@ -1,10 +1,10 @@
-# Handoff: Concert after v0.3.0
+# Handoff: Concert after v1.0.0
 
-This file briefs the next agent working on Concert in Antigravity. Read it fully before changing anything. It says what v0.3.0 completed, what remains in the backlog, and the standard of work expected. When this file and the code disagree, the code and its tests are the truth. Say so in your report.
+This file briefs the next agent working on Concert in Antigravity. Read it fully before changing anything. It says what v1.0.0 completed, what remains in the backlog, and the standard of work expected. When this file and the code disagree, the code and its tests are the truth. Say so in your report.
 
 ## 1. Where things stand
 
-v0.3.0 completes the production-hardening milestone on top of v0.2.0's two-tier edge/leaf architecture and lemmings benchmark:
+v1.0.0 completes the production-hardening milestone on top of v0.1.0's two-tier edge/leaf architecture and lemmings benchmark:
 
 - **Strict non-draining capacity shrink, `PrioritySemaphore` asset tiering, `room v1.8.0` treap + Ed25519 split mode (T4 done):** Upgraded to `sema v1.3.0` and `room v1.8.0` (earlier PR specs archived in `docs/SEMA-PR.md` and `docs/ROOM-PR.md`), removed `capacity.SafeShrink`, switched global asset/static/hop-asset admission to `sema.PrioritySemaphore` (`checkout`/`staff` > lane-ranked > admitted > public), converted asset/stream/priority-lane reloads to in-place non-draining `SetCap` (with `O(1)` 7-rank bitmask `rankedSem`), wired verify-only Ed25519 split mode (`-room-verify-keys`, `-room-scope` auto-defaulting per vhost hostname, `-room-signed-max-ttl`, `-room-lease-fraction`, `X-Room-Pass`/`X-Room-Lease` stripping, fail-closed `wr.Validate()`, `EventTokenRejected` strikes + `concert_room_token_rejected_total` + `concert_room_lease_ceiling`), surfaced `cap_draining` / `concert_room_cap_draining` / `concert_assets_cap_draining` / `concert_streams_cap_draining` / `concert_assets_waiting_priority`, and inherited `room v1.7.0`+ `O(log N)` treaps, parallel `RLock` status polling, lazy-heap reaping, and post-spike compaction.
 - **Dead code removed (T3 done):** Legacy `newProxy` / `forwardTo` / `forwardToPool` removed.
@@ -16,7 +16,7 @@ v0.3.0 completes the production-hardening milestone on top of v0.2.0's two-tier 
 - **Three-Binary Onion Architecture (`concert`, `wpconcert`, `econcert`), `Concertfile` Multi-Vhost, WordPress Micro-Cache & Opt-In HTTP/3:**
   - `cmd/concert` (default lean binary, no blockchain/gRPC/mailer/hop/fcgi deps), `cmd/wpconcert` (`-tags wordpress`, adds `internal/fcgi`, `internal/microcache`, `internal/wp` `doctor`/`init` CLI), and `cmd/econcert` (`-tags "wordpress,enterprise"`, full enterprise superset), with compile-time tag guards in `cmd/wpconcert/tag_guard.go` and `cmd/econcert/tag_guard.go`, 3-matrix `make test`/`make test-race`/`make lint`, 24-binary `make build`, and per-edition SBOMs (`make sbom`).
   - Declarative `Concertfile` / `.json` (`internal/configfile`, `-config`), multi-vhost SNI/`Host` routing with atomic `SIGHUP` + `POST /api/reload`, Portal site switcher (`GET /api/sites`, `?site=`), and opt-in HTTP/3 (`-http3` / `http3 on` via `quic-go/http3`).
-- **Pre-release `v0.3.0` security & reliability review fixes:** Portal MFA/RBAC enforcement (disabling `CONCERT_PORTAL_PASS` when `CONCERT_PORTAL_USERS` is set, rejecting blank usernames, fail-closed under `-enterprise-hardened`), authentic right-to-left FastCGI `REMOTE_ADDR` + underscore header blocking, post-STDIN FastCGI response header deadlines + `-body-read-idle-timeout` / `-max-upload-time` slowloris protection + early-abort STDIN teardown, 256-shard `O(1)` FIFO ring hop replay cache with `-hop-replay-max` + hardened fail-closed saturation, and `O(1)` two-list LRU Fast-Lane wallet rate table.
+- **Release `v1.0.0` security & reliability review fixes:** Portal MFA/RBAC enforcement (disabling `CONCERT_PORTAL_PASS` when `CONCERT_PORTAL_USERS` is set, rejecting blank usernames, fail-closed under `-enterprise-hardened`), authentic right-to-left FastCGI `REMOTE_ADDR` + underscore header blocking, post-STDIN FastCGI response header deadlines + `-body-read-idle-timeout` / `-max-upload-time` slowloris protection + early-abort STDIN teardown, 256-shard `O(1)` FIFO ring hop replay cache with `-hop-replay-max` + hardened fail-closed saturation, and `O(1)` two-list LRU Fast-Lane wallet rate table.
 
 The design, every setting and the architectural boundaries are in [docs/TOPOLOGY.md](docs/TOPOLOGY.md), [docs/WORDPRESS.md](docs/WORDPRESS.md), [docs/FASTLANE.md](docs/FASTLANE.md), [docs/ENTERPRISE.md](docs/ENTERPRISE.md), and [docs/CHANGES.md](docs/CHANGES.md).
 
@@ -208,11 +208,11 @@ Verification: <commands and their real output, trimmed to the relevant lines>
 Not done / open questions: <anything left, anything you were unsure of>
 ```
 
-## 6. Architectural boundaries at v0.3.0
+## 6. Architectural boundaries at v1.0.0
 
 All of these are intentional, documented in `docs/TOPOLOGY.md` and `docs/FASTLANE.md`, and not bugs to change silently:
 
-- **Remaining backlog items:** `T2` (domain-driven split of `internal/server`) and `T7` (lemmings enhancement ports) remain queued for post-v0.3.0 milestones.
+- **Remaining backlog items:** `T2` (domain-driven split of `internal/server`) and `T7` (lemmings enhancement ports) remain queued for post-v1.0.0 milestones.
 - **Local waiting rooms and single-writer payment journals:** Multiple active edges share leaf capacity dynamically (weighted by live demand) and share bans/alert dedupe via fail-open Redis, while waiting rooms and payment journals stay fast and local by design.
 - **Static leaf direct room capacity:** Direct traffic to a leaf is bounded dynamically by the leaf's host gate rather than resizing the leaf's own room.
 - **HAProxy between tiers:** Direct Edge-to-Leaf is preferred for slot-aware routing and backpressure-aware retries; HAProxy between tiers must keep `retry-on conn-failure empty-response` and avoid `retry-on 503`.

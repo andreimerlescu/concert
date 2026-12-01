@@ -77,9 +77,9 @@ The gateway accepts only authenticated, bounded requests from Concert and uses c
 - The operator's policy service or blocklist curation, up-to-date sanctions inputs, relevant identity checks, business-model/legal review, accounting, and support/refund procedures.
 - Operational load limits, RPC availability, optional sponsor balances, fee ceilings, backups and journal recovery on the deployment filesystem.
 
-## v0.3.0 Mainnet Crypto Readiness & Live Testnet Verification
+## v1.0.0 Mainnet Crypto Readiness & Live Testnet Verification
 
-Verified before the `v0.3.0` release across all three editions (`concert`, `wpconcert`, `econcert`), `bench-concert`, and `concert-client`:
+Verified before the `v1.0.0` release across all three editions (`concert`, `wpconcert`, `econcert`), `bench-concert`, and `concert-client`:
 
 | Check | Result |
 | --- | --- |

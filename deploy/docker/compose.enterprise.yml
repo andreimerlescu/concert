@@ -12,7 +12,7 @@ x-econcert-common: &econcert-common
   build:
     context: ../..
     dockerfile: Dockerfile.econcert
-  image: econcert:v0.3.0
+  image: econcert:v1.0.0
   restart: unless-stopped
   read_only: true
   security_opt:
@@ -25,7 +25,7 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile.kv
-    image: concert-kv:v0.3.0
+    image: concert-kv:v1.0.0
     restart: unless-stopped
     read_only: true
     security_opt:

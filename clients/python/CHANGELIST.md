@@ -1,6 +1,6 @@
 # Changelist
 
-## 0.3.0 (2026-11-26)
+## 1.0.0 (2026-11-26)
 
 - Initial release of the official zero-dependency Python 3.10+ Concert client SDK (`concert-client`).
 - Added `concert_client.priority`: validated `Concert-Priority` ranks (`staff`, `checkout`, `subscriber`, `customer`, `prospect`, `member`, `guest`), `ConcertPriorityASGIMiddleware` (FastAPI/Starlette/ASGI), and `ConcertPriorityWSGIMiddleware` (Flask/Django/WSGI).

@@ -27,15 +27,15 @@ flowchart TB
 
 - **Cluster:** Kubernetes 1.28+ with a default `StorageClass` supporting `ReadWriteOnce` PVCs.
 - **Observability stack:** `kube-prometheus-stack` (Prometheus Operator CRDs: `ServiceMonitor`, `PrometheusRule`, Grafana) and an optional OpenTelemetry Collector endpoint.
-- **Container images:** Build multi-arch distroless images with `make docker-buildx IMAGE_PREFIX=ghcr.io/<org> DOCKER_PUSH=true` (or use `ghcr.io/andreimerlescu/econcert:v0.3.0`).
+- **Container images:** Build multi-arch distroless images with `make docker-buildx IMAGE_PREFIX=ghcr.io/<org> DOCKER_PUSH=true` (or use `ghcr.io/andreimerlescu/econcert:v1.0.0`).
 - **Tools:** `kubectl`, `openssl`, `jq`, `curl`.
 
 Set namespace variables:
 
 ```bash
 export NS="concert-prod"
-export IMAGE_ECONCERT="ghcr.io/andreimerlescu/econcert:v0.3.0"
-export IMAGE_KV="ghcr.io/andreimerlescu/concert-kv:v0.3.0"
+export IMAGE_ECONCERT="ghcr.io/andreimerlescu/econcert:v1.0.0"
+export IMAGE_KV="ghcr.io/andreimerlescu/concert-kv:v1.0.0"
 ```
 
 ---
@@ -150,7 +150,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: concert-kv
-          image: ghcr.io/andreimerlescu/concert-kv:v0.3.0
+          image: ghcr.io/andreimerlescu/concert-kv:v1.0.0
           args:
             - -listen=:6380
             - -data-dir=/var/lib/concert-kv
@@ -266,7 +266,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: econcert
-          image: ghcr.io/andreimerlescu/econcert:v0.3.0
+          image: ghcr.io/andreimerlescu/econcert:v1.0.0
           ports:
             - name: http
               containerPort: 8080

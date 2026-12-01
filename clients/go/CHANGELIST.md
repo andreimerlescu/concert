@@ -1,6 +1,6 @@
 # Changelog — Concert Go Client
 
-## v0.3.0 (2026-11-26)
+## v1.0.0 (2026-11-26)
 
 ### Added
 

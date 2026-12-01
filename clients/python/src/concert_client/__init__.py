@@ -85,7 +85,7 @@ from .signals import (
     parse_waiting_room_headers,
 )
 
-__version__ = "0.3.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "__version__",

@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Plugin Name:       Concert Waiting Room & Cache for WordPress
  * Plugin URI:        https://github.com/andreimerlescu/concert
  * Description:       Automatic Concert-Priority ranking for WordPress & WooCommerce visitors and authenticated active cache purging for wpconcert / concert-cache.
- * Version:           0.3.0
+ * Version:           1.0.0
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Concert Contributors

@@ -2,7 +2,7 @@
 
 ARG GO_VERSION=1.27
 ARG GOFIPS140=off
-ARG VERSION=v0.3.0
+ARG VERSION=v1.0.0
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS builder
 
@@ -30,7 +30,7 @@ RUN CGO_ENABLED=0 \
 # Minimal, non-root, distroless runtime image (no shell, no package manager).
 FROM gcr.io/distroless/static-debian12:nonroot
 
-ARG VERSION=v0.3.0
+ARG VERSION=v1.0.0
 
 LABEL org.opencontainers.image.title="econcert" \
       org.opencontainers.image.description="Enterprise Active-Active Mesh and Zero-Downtime x402 Fast-Lane Waiting Room" \

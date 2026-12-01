@@ -2,7 +2,7 @@
 
 All notable changes to `clients/wordpress` are documented in this file.
 
-## [0.3.0] - 2026-11-26
+## [1.0.0] - 2026-11-26
 
 ### Added
 - Initial installable WordPress + WooCommerce plugin (`src/concert-wp.php` and OOP classes in `src/includes/`).

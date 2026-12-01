@@ -21,7 +21,7 @@ make docker
 make docker-buildx IMAGE_PREFIX=ghcr.io/andreimerlescu
 
 # Optional FIPS 140-3 container build
-GOFIPS140=v1.0.0 docker build -f Dockerfile.econcert --build-arg GOFIPS140 -t econcert:v0.3.0-fips .
+GOFIPS140=v1.0.0 docker build -f Dockerfile.econcert --build-arg GOFIPS140 -t econcert:v1.0.0-fips .
 ```
 
 ## Ready-to-Run Docker Compose Topologies

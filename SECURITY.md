@@ -6,8 +6,8 @@ Concert is a security-critical reverse proxy, waiting-room gateway, and non-cust
 
 | Version | Supported |
 |---|---|
-| `v0.3.x` (current release series) | Yes |
-| `< v0.3.0` | No — upgrade to the latest `v0.3.x` release |
+| `v1.x.x` (current release series) | Yes |
+| `< v0.1.0` | No — upgrade to the latest `v1.x.x` release |
 
 All editions (`concert`, `wpconcert`, `econcert`), companion daemons (`concert-kv`, `concert-cache`, `concert-watchdog`), CLI tools (`bench-concert`, `concert-client`), and official client SDKs under `clients/` are covered under this policy.
 

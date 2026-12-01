@@ -48,9 +48,9 @@
   <!-- TRANSITION CONNECTOR -->
   <line x1="360" y1="206" x2="360" y2="274" stroke="#7c3aed" stroke-width="3" marker-end="url(#arr-purple)"/>
   <rect x="174" y="224" width="372" height="32" rx="16" fill="#7c3aed"/>
-  <text x="360" y="245" text-anchor="middle" class="sans" font-size="13.5" font-weight="700" fill="#ffffff">v0.3.0  ·  Direct Front Door (Zero Extra Proxy)</text>
+  <text x="360" y="245" text-anchor="middle" class="sans" font-size="13.5" font-weight="700" fill="#ffffff">v1.0.0  ·  Direct Front Door (Zero Extra Proxy)</text>
 
-  <!-- BOTTOM ZONE: NOW (Concert v0.3.0 4-Binary Suite) -->
+  <!-- BOTTOM ZONE: NOW (Concert v1.0.0 4-Binary Suite) -->
   <rect x="16" y="280" width="688" height="444" rx="16" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2.2"/>
 
   <!-- Direct Entry Bar -->

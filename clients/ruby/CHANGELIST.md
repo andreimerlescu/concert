@@ -1,6 +1,6 @@
 # Changelist
 
-## 0.3.0 (2026-11-26)
+## 1.0.0 (2026-11-26)
 
 - Initial release of the official zero-dependency Ruby Concert client SDK (`concert_client`).
 - Added `ConcertClient::Secret`: redacting credential wrapper with `0600` file-mode validation (`from_file`, `from_env_or_file`).

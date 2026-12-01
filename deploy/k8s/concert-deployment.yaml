@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: concert
-          image: ghcr.io/andreimerlescu/concert:v0.3.0
+          image: ghcr.io/andreimerlescu/concert:v1.0.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

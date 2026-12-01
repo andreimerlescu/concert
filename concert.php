@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * @deprecated Since Concert v0.3.0. This standalone reference snippet is kept
+ * @deprecated Since Concert v1.0.0. This standalone reference snippet is kept
  *             at the repository root for backward compatibility with existing
  *             links and examples.
  *

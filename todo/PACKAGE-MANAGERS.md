@@ -2,7 +2,7 @@
 
 > **Status: DEFERRED ENGINEERING RFC — Awaiting Senior Peer Review**
 >
-> **Implementation State:** Intentionally **not** implemented or scheduled. Per the author's explicit decision, Concert `v0.3.0` ships exclusively via reproducible static Linux tarballs (`make dist`), CycloneDX 1.5 SBOMs, `SHA256SUMS.txt`, multi-arch distroless Dockerfiles (`Dockerfile`, `Dockerfile.wpconcert`, `Dockerfile.econcert`), and the confined systemd/SELinux `installer.sh`. Do **not** open package-repository PRs, tap repositories, or Helm charts until senior peer reviewers sign off on the Go/No-Go checklist in [Section 7](#7-senior-peer-review-gono-go-checklist).
+> **Implementation State:** Intentionally **not** implemented or scheduled. Per the author's explicit decision, Concert `v1.0.0` ships exclusively via reproducible static Linux tarballs (`make dist`), CycloneDX 1.5 SBOMs, `SHA256SUMS.txt`, multi-arch distroless Dockerfiles (`Dockerfile`, `Dockerfile.wpconcert`, `Dockerfile.econcert`), and the confined systemd/SELinux `installer.sh`. Do **not** open package-repository PRs, tap repositories, or Helm charts until senior peer reviewers sign off on the Go/No-Go checklist in [Section 7](#7-senior-peer-review-gono-go-checklist).
 
 ---
 
@@ -10,7 +10,7 @@
 
 Concert is a zero-CGO Go suite (`CGO_ENABLED=0`, Go 1.27+) targeting Linux production servers and Kubernetes clusters. Today, operators already have three clean, zero-lock-in installation paths:
 
-1. **Reproducible static tarballs** (`make dist` → `dist/<binary>-v0.3.0-linux-{amd64,arm64}.tar.gz` + `dist/SHA256SUMS.txt` + CycloneDX 1.5 SBOMs).
+1. **Reproducible static tarballs** (`make dist` → `dist/<binary>-v1.0.0-linux-{amd64,arm64}.tar.gz` + `dist/SHA256SUMS.txt` + CycloneDX 1.5 SBOMs).
 2. **Hardened systemd + SELinux host installation** (`installer.sh` supporting `CONCERT_SHA256` verification, `concert_etc_t` labeling, `CONCERT_WATCHDOG=1`, and atomic upgrades).
 3. **Multi-arch distroless containers** (`make docker-buildx` targeting `gcr.io/distroless/static-debian12:nonroot`, `linux/amd64` + `linux/arm64`, with optional `GOFIPS140=v1.0.0`).
 
@@ -25,7 +25,7 @@ This RFC captures the complete reference architecture for all five distribution 
 
 ---
 
-## 2. Full Concert Suite Packaging Inventory (`v0.3.0`)
+## 2. Full Concert Suite Packaging Inventory (`v1.0.0`)
 
 Every distribution channel must account for the entire **8-binary Concert Suite** plus the **3 FIPS 140-3 builds** defined in `Makefile`:
 
@@ -151,7 +151,7 @@ All `.deb` and `.rpm` packages must adhere strictly to Filesystem Hierarchy Stan
   - Proposed companion Dockerfiles (all `gcr.io/distroless/static-debian12:nonroot`, `USER 65532:65532`): `concert-kv`, `concert-cache`, `concert-watchdog`, `concert-client`, `bench-concert`.
 - **Multi-Arch Manifests:** `linux/amd64` + `linux/arm64` published as OCI image indexes via `docker/build-push-action` with immutable digest pinning.
 - **Tagging Policy:**
-  - Immutable semver tags: `v0.3.0`, `v0.3.0-fips`, `v0.3`, `sha-<shortcommit>`.
+  - Immutable semver tags: `v1.0.0`, `v1.0.0-fips`, `v1.0`, `sha-<shortcommit>`.
   - Mutable convenience tags (`latest`, `latest-fips`) updated only on stable non-prerelease Git tags.
 - **Keyless Signing & Attestations:**
   - Authenticate to GHCR via GitHub Actions `GITHUB_TOKEN` with `packages: write` and `id-token: write` (OIDC — zero static PATs).

@@ -1,4 +1,4 @@
-# v0.3.0: strict capacity shrink, active-active multi-edge, hop replay & native mTLS, portal tier views & zero-downtime fast-lane ops
+# v1.0.0: strict capacity shrink, active-active multi-edge, hop replay & native mTLS, portal tier views & zero-downtime fast-lane ops
 
 ## Behaviour & security upgrades
 
@@ -39,7 +39,7 @@
   - Added `preset wordpress` / `-wp-preset`, `wpconcert doctor`, and `wpconcert init` (inspects local PHP-FPM pools and auto-sizes `cap` + `priority_cap` to `pm.max_children`). Exported `concert_microcache_hits_total`, `concert_microcache_misses_total`, `concert_microcache_bypasses_total`, `concert_microcache_coalesced_total`, and `concert_microcache_bytes`.
 - **Opt-in HTTP/3 (`-http3` / `http3 on`) via `quic-go/http3`:** Serves QUIC HTTP/3 on UDP `-listen` alongside TCP HTTPS (reusing PEM hot-reload, ACME `autocert`, and multi-vhost SNI), advertises `Alt-Svc`, maps `ProtoMajor == 3` to HTTP/2-tier multiplexed per-user asset concurrency, and shuts down cleanly.
 - **Race fix in `internal/bench`:** Protected `page.depth` reads in `lemming.run` under `site.mu.RLock()` via `site.depthOf` (discovered under `-race -count=10` stress on `TestTier_BenchOnStart`).
-- **Pre-release `v0.3.0` security & reliability review fixes:**
+- **Release `v1.0.0` security & reliability review fixes:**
   - **Portal MFA/RBAC enforcement:** When `CONCERT_PORTAL_USERS` is configured, `CONCERT_PORTAL_PASS` is unconditionally disabled (with a startup warning, and fail-closed startup rejection under `-enterprise-hardened=true`); empty/whitespace usernames are explicitly rejected before auth dispatch in both multi-user and single-password modes; portal session keys derive from `CONCERT_ADMIT_SECRET` when multi-user mode is active.
   - **FastCGI `REMOTE_ADDR` & underscore header hardening (`internal/fcgi`):** Populates `REMOTE_ADDR`/`REMOTE_HOST` from Concert's right-to-left `-trusted-proxies` client IP resolution (via `fcgi.WithClientIP`, never leftmost `X-Forwarded-For`) and drops request header names containing `_` (matching nginx `underscores_in_headers off`) so `X_Forwarded_Proto`/`X_Forwarded_For` cannot collide with `HTTP_X_FORWARDED_*` in PHP.
   - **FastCGI large-upload deadlines & slowloris slot-pinning defense (`internal/fcgi`, `body_deadline.go`):** Arms `-upstream-timeout` response-header read deadline only after STDIN EOF (under `headerMu` so early PHP responses never race); adds per-chunk `-body-read-idle-timeout` (default `30s`) and total `-max-upload-time` (default `10m`) via `http.ResponseController.SetReadDeadline` on all non-stream proxied requests (`fcgi://` and `http://`); wires `fcgi.WithBodyAbort` and early-response STDIN teardown so stalled/trickling bodies and early PHP aborts (`413`/`401`) release waiting-room slots immediately without deadlocking HTTP/1.1 header flushes or truncating early error bodies.

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "concert-client"
-version = "0.3.0"
+version = "1.0.0"
 description = "Official zero-dependency Python client SDK for Concert waiting-room reverse proxy (priority headers, signals, rm1 tokens, cache purge, crypto-only agent bidding)"
 readme = "README.md"
 license = { file = "LICENSE" }

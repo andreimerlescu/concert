@@ -31,7 +31,7 @@ Set shell variables for this session:
 export DOMAIN="app.example.com"
 export TLS_EMAIL="ops@example.com"
 export ORIGIN="http://127.0.0.1:3000"
-export CONCERT_VERSION="v0.3.0"
+export CONCERT_VERSION="v1.0.0"
 export ARCH="amd64"   # or arm64
 ```
 

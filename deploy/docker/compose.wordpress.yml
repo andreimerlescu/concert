@@ -9,7 +9,7 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile.wpconcert
-    image: wpconcert:v0.3.0
+    image: wpconcert:v1.0.0
     restart: unless-stopped
     read_only: true
     security_opt:

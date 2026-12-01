@@ -20,7 +20,7 @@
   <text x="120" y="36" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" letter-spacing="1.1" fill="#ffffff">01 · A TURNING POINT</text>
   <text x="226" y="37" class="sans" font-size="14" font-weight="600" fill="#747c90">From a single-host waiting room to a 4-binary front-door suite</text>
   <rect x="1044" y="18" width="128" height="28" rx="14" fill="#8b5cf6" fill-opacity="0.12" stroke="#8b5cf6" stroke-width="1.5"/>
-  <text x="1108" y="36" text-anchor="middle" class="mono" font-size="11.5" font-weight="700" fill="#8b5cf6">concert v0.3.0</text>
+  <text x="1108" y="36" text-anchor="middle" class="mono" font-size="11.5" font-weight="700" fill="#8b5cf6">concert v1.0.0</text>
   <line x1="28" y1="60" x2="1172" y2="60" stroke="#747c90" stroke-opacity="0.25" stroke-width="1"/>
 
   <!-- Left Panel: Before -->
@@ -66,11 +66,11 @@
   <!-- Center Transition Arrow -->
   <line x1="376" y1="345" x2="454" y2="345" stroke="#8b5cf6" stroke-width="3" marker-end="url(#arr-purple)"/>
   <rect x="382" y="308" width="68" height="24" rx="12" fill="#7c3aed"/>
-  <text x="416" y="324" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#ffffff">v0.3.0</text>
+  <text x="416" y="324" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#ffffff">v1.0.0</text>
   <text x="416" y="370" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" letter-spacing="0.6" fill="#8b5cf6">DIRECT</text>
   <text x="416" y="384" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" letter-spacing="0.6" fill="#8b5cf6">FRONT DOOR</text>
 
-  <!-- Right Panel: Concert v0.3.0 Suite -->
+  <!-- Right Panel: Concert v1.0.0 Suite -->
   <rect x="468" y="78" width="704" height="534" rx="14" fill="#8b5cf6" fill-opacity="0.05" stroke="#8b5cf6" stroke-width="1.75"/>
   <rect x="488" y="96" width="352" height="24" rx="12" fill="#7c3aed"/>
   <text x="664" y="112" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" letter-spacing="0.9" fill="#ffffff">NOW · DROP-IN FRONT-DOOR SUITE (4 BINARIES)</text>
