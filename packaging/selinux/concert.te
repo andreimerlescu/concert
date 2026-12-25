@@ -60,7 +60,7 @@ allow concert_t self:unix_stream_socket create_stream_socket_perms;
 allow concert_t self:unix_dgram_socket create_socket_perms;
 allow concert_t self:tcp_socket { accept listen create_stream_socket_perms };
 allow concert_t self:udp_socket create_socket_perms;
-allow concert_t self:netlink_route_socket r_netlink_route_socket_perms;
+allow concert_t self:netlink_route_socket { create_socket_perms nlmsg_read };
 
 # Configuration under /etc/concert, including fastlane.json, networks.json, and secrets/
 list_dirs_pattern(concert_t, concert_etc_t, concert_etc_t)

@@ -185,9 +185,7 @@ func TestUpstreamDown_SaveFaceWaitingRoom_HTMLAndProtocolBoundaries(t *testing.T
 	if got := a.stats.upstreamErrors.Load(); got < 10 {
 		t.Errorf("upstreamErrors = %d, want >= 10", got)
 	}
-	if got := a.room.Len(); got != 0 {
-		t.Errorf("room occupancy = %d, want 0 (leaked slot)", got)
-	}
+	waitRoomOccupancyZero(t, a, 2*time.Second)
 }
 
 func TestUpstreamDown_SaveFaceWaitingRoom_CircuitOpenAndRecovery(t *testing.T) {
@@ -238,9 +236,7 @@ func TestUpstreamDown_SaveFaceWaitingRoom_CircuitOpenAndRecovery(t *testing.T) {
 	if cbRawResp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(cbRawBody), "upstream circuit open") {
 		t.Fatalf("circuit-open raw = %d %q, want 503 upstream circuit open", cbRawResp.StatusCode, cbRawBody)
 	}
-	if got := a.room.Len(); got != 0 {
-		t.Errorf("room occupancy = %d, want 0", got)
-	}
+	waitRoomOccupancyZero(t, a, 2*time.Second)
 
 	// Part B: Recovery from dead port -> live listener on the exact same address.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -275,9 +271,7 @@ func TestUpstreamDown_SaveFaceWaitingRoom_CircuitOpenAndRecovery(t *testing.T) {
 	if upResp.StatusCode != http.StatusOK || string(upBody) != "<h1>live origin</h1>" {
 		t.Fatalf("after recovery: got %d %q, want 200 live origin", upResp.StatusCode, upBody)
 	}
-	if got := a2.room.Len(); got != 0 {
-		t.Errorf("after recovery room occupancy = %d, want 0", got)
-	}
+	waitRoomOccupancyZero(t, a2, 2*time.Second)
 }
 
 func TestUpstreamDown_SaveFaceWaitingRoom_SubRoute(t *testing.T) {

@@ -91,7 +91,5 @@ func TestFastCGI_MaxBodyBytes_ContentLengthAndChunked(t *testing.T) {
 	if got := a.stats.upstreamErrors.Load(); got != 0 {
 		t.Fatalf("stats.upstreamErrors = %d, want 0", got)
 	}
-	if occ := a.room.Len(); occ != 0 {
-		t.Fatalf("room occupancy = %d, want 0", occ)
-	}
+	waitRoomOccupancyZero(t, a, 2*time.Second)
 }

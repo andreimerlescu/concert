@@ -245,9 +245,9 @@ func TestMaxBodyBytes_ChunkedStreamingCutoffAndNoCircuitTrip(t *testing.T) {
 	if code, body := sendChunked(64); code != http.StatusOK || body != "chunked=64" {
 		t.Fatalf("post-413 valid chunked(64) = %d %q, want 200 chunked=64 (circuit breaker tripped?)", code, body)
 	}
-	if occ := a.room.Len(); occ != 0 {
-		t.Fatalf("room occupancy = %d after requests finished, want 0", occ)
-	}
+	// ReverseProxy uses FlushInterval: -1, so wait for the server goroutine's
+	// post-flush defer in room.Middleware to release the slot.
+	waitRoomOccupancyZero(t, a, 2*time.Second)
 }
 
 func TestMaxBodyBytes_ConcertfileHierarchyGlobalSiteRoute(t *testing.T) {
@@ -526,7 +526,5 @@ func TestMaxBodyBytes_ConcurrentStress(t *testing.T) {
 	if got, want := a.stats.bodyTooLarge.Load(), expected413.Load(); got != want {
 		t.Fatalf("stats.bodyTooLarge = %d, want %d", got, want)
 	}
-	if occ := a.room.Len(); occ != 0 {
-		t.Fatalf("room occupancy leaked: %d, want 0", occ)
-	}
+	waitRoomOccupancyZero(t, a, 2*time.Second)
 }
