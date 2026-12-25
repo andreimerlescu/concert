@@ -37,6 +37,8 @@ go vet ./...
 go test -race -count=5 ./...
 ```
 
-## License
+## Author & License
+
+Authored and published by **YAH SOFTWARE LLC** (created by Andrei Merlescu).
 
 Apache License 2.0 — see [LICENSE](LICENSE).

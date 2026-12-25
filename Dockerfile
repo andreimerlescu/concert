@@ -35,6 +35,8 @@ ARG VERSION=v1.0.0
 LABEL org.opencontainers.image.title="concert" \
       org.opencontainers.image.description="FIFO Waiting Room Reverse Proxy and Front-Door Server (Core Edition)" \
       org.opencontainers.image.source="https://github.com/andreimerlescu/concert" \
+      org.opencontainers.image.authors="YAH SOFTWARE LLC (Andrei Merlescu)" \
+      org.opencontainers.image.vendor="YAH SOFTWARE LLC" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}"
 

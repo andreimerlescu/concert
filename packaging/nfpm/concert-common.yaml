@@ -1,0 +1,66 @@
+name: concert-common
+arch: all
+platform: linux
+version: ${CONCERT_PKG_VERSION}
+release: "1"
+section: net
+priority: optional
+maintainer: "Andrei Merlescu <andrei@merlescu.io>"
+description: |
+  Shared configuration skeleton, FHS directories, and service account for the
+  Concert FIFO waiting-room reverse proxy suite.
+vendor: YAH SOFTWARE LLC
+homepage: https://github.com/andreimerlescu/concert
+license: Apache-2.0
+
+contents:
+  - dst: /etc/concert
+    type: dir
+    file_info:
+      mode: 0750
+      owner: root
+      group: concert
+  - dst: /etc/concert/secrets
+    type: dir
+    file_info:
+      mode: 0700
+      owner: concert
+      group: concert
+  - src: packaging/config/Concertfile
+    dst: /etc/concert/Concertfile
+    type: config|noreplace
+    file_info:
+      mode: 0640
+      owner: root
+      group: concert
+  - src: packaging/config/fastlane.example.json
+    dst: /etc/concert/fastlane.example.json
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: packaging/config/networks.example.json
+    dst: /etc/concert/networks.example.json
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: packaging/systemd/tmpfiles.d/concert.conf
+    dst: /usr/lib/tmpfiles.d/concert.conf
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: LICENSE
+    dst: /usr/share/doc/concert/LICENSE
+    file_info:
+      mode: 0644
+  - src: VERSION
+    dst: /usr/share/doc/concert/VERSION
+    file_info:
+      mode: 0644
+
+scripts:
+  preinstall: packaging/scripts/common-preinst.sh
+  postinstall: packaging/scripts/common-postinst.sh
+  postremove: packaging/scripts/common-postrm.sh

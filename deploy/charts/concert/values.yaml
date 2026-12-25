@@ -1,0 +1,186 @@
+# Default values for Concert Suite Helm chart.
+# SECURITY INVARIANT: Never place plaintext secrets in values.yaml. All secrets
+# must be mounted from pre-created Kubernetes Secrets or CSI SecretProviderClass
+# via existingSecret and consumed via *_FILE environment variables.
+
+edition: concert # concert | wpconcert | econcert
+fips: false      # true appends -fips to the image tag (Linux GOFIPS140=v1.0.0 builds)
+workloadKind: Deployment # Deployment | StatefulSet
+
+replicaCount: 2
+
+image:
+  registry: ghcr.io
+  repositoryPrefix: andreimerlescu
+  tag: "" # Defaults to Chart.appVersion (plus -fips when fips: true)
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automountServiceAccountToken: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+terminationGracePeriodSeconds: 45
+
+service:
+  type: ClusterIP
+  sessionAffinity: ClientIP
+  httpPort: 80
+  httpsPort: 443
+  enableHttps: false
+  enableHttp3Udp: false
+  portalPort: 8081
+  exposePortal: false
+  annotations: {}
+
+config:
+  listen: ":8080"
+  portalListen: "127.0.0.1:8081"
+  upstream: "http://origin:3000"
+  capacity: 200
+  maxQueue: 2000
+  hardened: false
+  sharedQueue: false
+  statsAuth: true
+  readOnlySettings: true
+  secureCookie: true
+  portalSecureCookie: true
+  hstsMaxAge: 31536000
+  logFormat: "json"
+  privacyScrubQuery: true
+  upstreamHealthPath: "/healthz"
+  upstreamCbFailures: 5
+  extraEnv: []
+
+# Mount an existing Kubernetes Secret containing secret files (0400) under /run/secrets/concert.
+secrets:
+  existingSecret: ""
+  mountPath: /run/secrets/concert
+  files:
+    admitSecretKey: admit_secret
+    adminTokenKey: admin_token
+    adminTokensKey: ""
+    portalPassKey: portal_pass
+    portalUsersKey: ""
+    acmeKvSecretKey: ""
+    notifyWebhookSecretKey: ""
+  portalTlsExistingSecret: ""
+
+persistence:
+  enabled: false
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 2Gi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+hpa:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 75
+
+# Optional concert-kv StatefulSet (64-shard pure-Go RESP2 KV + WAL).
+kv:
+  enabled: false
+  externalAddr: ""
+  replicas: 1
+  image:
+    repository: ghcr.io/andreimerlescu/concert-kv
+    tag: ""
+    pullPolicy: IfNotPresent
+  port: 6380
+  maxMemory: "128MiB"
+  existingSecret: ""
+  secretKey: kv_password
+  persistence:
+    enabled: true
+    storageClassName: ""
+    size: 4Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+# Optional concert-cache external micro-cache Deployment.
+cache:
+  enabled: false
+  replicas: 1
+  image:
+    repository: ghcr.io/andreimerlescu/concert-cache
+    tag: ""
+    pullPolicy: IfNotPresent
+  port: 6390
+  metricsPort: 9390
+  maxBytes: 67108864
+  existingSecret: ""
+  secretKey: cache_secret
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+
+observability:
+  serviceMonitor:
+    enabled: false
+    interval: 15s
+    scrapeTimeout: 10s
+    labels: {}
+    bearerTokenSecretName: ""
+    bearerTokenSecretKey: metrics_viewer_token
+  prometheusRule:
+    enabled: false
+    labels:
+      release: prometheus
+  grafanaDashboard:
+    enabled: false
+    labels:
+      grafana_dashboard: "1"
+  otlp:
+    endpoint: ""
+    authHeaderExistingSecret: ""
+    authHeaderSecretKey: otlp_auth_header
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

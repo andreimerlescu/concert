@@ -107,8 +107,11 @@ func (g *generation) identifyHop(c *gin.Context, ip netip.Addr) netip.Addr {
 
 func (g *generation) hopFastPath(c *gin.Context) { c.Next() }
 
-func (g *generation) forwardAs(trafficClass) gin.HandlerFunc {
-	return g.proxyForward
+func (g *generation) forwardAs(class trafficClass) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set(ctxTrafficClass, class)
+		g.proxyForward(c)
+	}
 }
 
 func (g *generation) edgeClaim(_ *gin.Context, req *http.Request) *http.Request {

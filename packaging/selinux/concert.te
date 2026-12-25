@@ -1,0 +1,115 @@
+policy_module(concert, 1.4.0)
+
+########################################
+# Declarations
+
+## <desc>
+## <p>
+## Allow concert to listen on any unreserved port, so its listen and portal
+## addresses can move to ports that were not labeled at install time.
+## </p>
+## </desc>
+gen_tunable(concert_bind_any_port, false)
+
+type concert_t;
+type concert_exec_t;
+init_daemon_domain(concert_t, concert_exec_t)
+
+type concert_etc_t;
+files_config_file(concert_etc_t)
+
+# Let's Encrypt account key and certificates, settings.json, bans.json, the
+# saved queue, the history log, concert-kv WAL/snapshots, and the IPtoASN
+# database under /var/lib/concert and /var/lib/concert-kv.
+type concert_var_lib_t;
+files_type(concert_var_lib_t)
+
+# Runtime Unix sockets under /run/concert, /run/concert-kv, /run/concert-cache.
+type concert_var_run_t;
+files_pid_file(concert_var_run_t)
+
+# Ports concert may listen on (main listener, admin portal, extra ports).
+type concert_port_t;
+corenet_port(concert_port_t)
+
+# Ports concert may connect to: its upstream origin, a naddr service, chain
+# endpoints outside the web ports, and a policy service.
+type concert_upstream_port_t;
+corenet_port(concert_upstream_port_t)
+
+gen_require(`
+	type init_t;
+	type syslogd_t;
+	type http_port_t;
+	type http_cache_port_t;
+	class process2 { nnp_transition nosuid_transition };
+')
+
+########################################
+# Local policy
+
+# The unit sets NoNewPrivileges=yes; without this the init_t -> concert_t
+# transition is refused and the service fails to start under enforcing.
+allow init_t concert_t:process2 { nnp_transition nosuid_transition };
+
+allow concert_t self:capability net_bind_service;
+allow concert_t self:process { getsched setsched signal_perms };
+can_exec(concert_t, concert_exec_t)
+allow concert_t self:fifo_file rw_fifo_file_perms;
+allow concert_t self:unix_stream_socket create_stream_socket_perms;
+allow concert_t self:unix_dgram_socket create_socket_perms;
+allow concert_t self:tcp_socket { accept listen create_stream_socket_perms };
+allow concert_t self:udp_socket create_socket_perms;
+allow concert_t self:netlink_route_socket r_netlink_route_socket_perms;
+
+# Configuration under /etc/concert, including fastlane.json, networks.json, and secrets/
+list_dirs_pattern(concert_t, concert_etc_t, concert_etc_t)
+read_files_pattern(concert_t, concert_etc_t, concert_etc_t)
+
+# State under /var/lib/concert and /var/lib/concert-kv
+files_search_var_lib(concert_t)
+manage_dirs_pattern(concert_t, concert_var_lib_t, concert_var_lib_t)
+manage_files_pattern(concert_t, concert_var_lib_t, concert_var_lib_t)
+
+# Runtime Unix sockets under /run/concert*
+files_pid_filetrans(concert_t, concert_var_run_t, { dir file sock_file })
+manage_dirs_pattern(concert_t, concert_var_run_t, concert_var_run_t)
+manage_files_pattern(concert_t, concert_var_run_t, concert_var_run_t)
+manage_sock_files_pattern(concert_t, concert_var_run_t, concert_var_run_t)
+
+# Listening: its own ports, plus the standard web ports (80/443 TCP + 443 UDP HTTP/3, 8080, ...)
+corenet_tcp_bind_generic_node(concert_t)
+corenet_udp_bind_generic_node(concert_t)
+allow concert_t { concert_port_t http_port_t http_cache_port_t }:tcp_socket name_bind;
+allow concert_t { concert_port_t http_port_t http_cache_port_t }:udp_socket name_bind;
+
+# Listen addresses changed in the admin portal, on ports nobody labeled.
+tunable_policy(`concert_bind_any_port',`
+	corenet_tcp_bind_all_unreserved_ports(concert_t)
+	corenet_udp_bind_all_unreserved_ports(concert_t)
+')
+
+# Upstream origin, a naddr service, chain endpoints, a policy service,
+# local watchdog health probes, and HTTPS on 443 (http_port_t): Let's Encrypt and chain RPC
+allow concert_t { concert_port_t concert_upstream_port_t http_port_t http_cache_port_t }:tcp_socket name_connect;
+
+# Name resolution, /etc/hosts, CA roots for Let's Encrypt and https upstreams,
+# time zones
+sysnet_dns_name_resolve(concert_t)
+auth_use_nsswitch(concert_t)
+files_read_etc_files(concert_t)
+miscfiles_read_generic_certs(concert_t)
+miscfiles_read_localization(concert_t)
+
+# Go runtime: /proc, somaxconn, THP size in sysfs, cgroup CPU limits
+kernel_read_system_state(concert_t)
+kernel_read_net_sysctls(concert_t)
+dev_read_sysfs(concert_t)
+dev_read_urand(concert_t)
+fs_search_cgroup_dirs(concert_t)
+fs_read_cgroup_files(concert_t)
+
+# stdout/stderr (access log) go to the journal
+logging_send_syslog_msg(concert_t)
+allow concert_t init_t:unix_stream_socket { getattr ioctl read write };
+allow concert_t syslogd_t:unix_stream_socket { getattr ioctl read write };

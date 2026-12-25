@@ -1,0 +1,40 @@
+#!/bin/sh
+# Parameterized service postinst template (@@UNIT@@, @@TMPFILES@@, @@STATE_DIR@@, @@STATE_OWNER@@).
+# Fresh install: prepares directories & reloads systemd, NEVER auto-starts.
+# Upgrade: reloads or restarts unit only if already active.
+set -eu
+
+UNIT="@@UNIT@@"
+TMPFILES="@@TMPFILES@@"
+STATE_DIR="@@STATE_DIR@@"
+STATE_OWNER="@@STATE_OWNER@@"
+
+if [ -n "$TMPFILES" ] && command -v systemd-tmpfiles >/dev/null 2>&1; then
+    systemd-tmpfiles --create "$TMPFILES" >/dev/null 2>&1 || true
+fi
+
+if [ -n "$STATE_DIR" ] && [ -n "$STATE_OWNER" ]; then
+    install -d -m 0700 -o "$STATE_OWNER" -g "$STATE_OWNER" "$STATE_DIR"
+fi
+
+if command -v restorecon >/dev/null 2>&1; then
+    restorecon -F "/usr/lib/systemd/system/$UNIT" >/dev/null 2>&1 || true
+    if [ -n "$STATE_DIR" ]; then
+        restorecon -RF "$STATE_DIR" >/dev/null 2>&1 || true
+    fi
+fi
+
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    # Debian upgrade: $1 = "configure" and $2 non-empty.
+    # RPM upgrade: $1 is integer >= 2.
+    is_upgrade=0
+    if [ "${1:-}" = "configure" ] && [ -n "${2:-}" ]; then
+        is_upgrade=1
+    elif [ "${1:-0}" -ge 2 ] 2>/dev/null; then
+        is_upgrade=1
+    fi
+    if [ "$is_upgrade" -eq 1 ]; then
+        systemctl try-reload-or-restart "$UNIT" >/dev/null 2>&1 || true
+    fi
+fi

@@ -10,6 +10,11 @@ readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 authors = [
+  { name = "YAH SOFTWARE LLC" },
+  { name = "Andrei Merlescu" },
+]
+maintainers = [
+  { name = "YAH SOFTWARE LLC" },
   { name = "Andrei Merlescu" },
 ]
 keywords = ["concert", "waiting-room", "asgi", "wsgi", "fastapi", "flask", "ed25519", "crypto", "x402"]

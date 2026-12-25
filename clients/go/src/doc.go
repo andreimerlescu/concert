@@ -15,4 +15,6 @@
 //   - Crypto-only AI agent pass bidding (POST /_concert/bids,
 //     GET /_concert/bids/status, and 429 auction offer parsing) across XRPL,
 //     Stellar, Hedera, and Solana.
+//
+// Authored and published by YAH SOFTWARE LLC (created by Andrei Merlescu).
 package concert

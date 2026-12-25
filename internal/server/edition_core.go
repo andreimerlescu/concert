@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-//go:embed web/waiting.html web/waiting.css web/waiting.js web/busy.html web/busy.js
+//go:embed web/waiting.html web/waiting.css web/waiting.js web/busy.html web/busy.js web/unavailable.html
 var waitingWeb embed.FS
 
 func init() {
@@ -19,12 +19,18 @@ func init() {
 		panic("embedded web/busy.html missing: " + err.Error())
 	}
 	defaultBusyHTML = b
+	u, err := waitingWeb.ReadFile("web/unavailable.html")
+	if err != nil {
+		panic("embedded web/unavailable.html missing: " + err.Error())
+	}
+	defaultUnavailableHTML = u
 }
 
 // Gin context keys shared between priorityGate (core) and edgeClaim (enterprise).
 const (
-	ctxHopRank = "concert.hop_rank"
-	ctxHopPaid = "concert.hop_paid"
+	ctxHopRank      = "concert.hop_rank"
+	ctxHopPaid      = "concert.hop_paid"
+	ctxTrafficClass = "concert.traffic_class"
 )
 
 // Core edition types and constants shared by all Concert binaries (concert,

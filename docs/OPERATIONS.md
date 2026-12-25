@@ -341,3 +341,13 @@ When `-max-queue` is exceeded:
 - Browsers (`Accept: text/html`) receive HTTP `503`, `Retry-After: <retry-after>`, strict CSP (`script-src 'self'`), and Concert's built-in `web/busy.html` (which loads `/_concert/busy.js` to count down with 0–20% jitter and auto-reload).
 - API clients (`-api-json=true`) and keyed `Concert-Session` agents receive JSON `503` (`{"queued":false,"error":"waiting room is full","retry_after_seconds":N}`) with `Retry-After`.
 - Override the HTML page with `-busy-html /path/to/busy.html` (`CONCERT_BUSY_HTML`, hot-reloadable). Concert replaces `{{.RetryAfter}}` on serve; avoid inline `<script>` or `<style>` tags so strict CSP stays intact.
+
+---
+
+## 5. Package Distribution, Signing & Support Policy
+
+Concert distributes signed binaries, containers, Helm charts, and native OS packages automatically on merge to `master` via `.github/workflows/release.yml`. Full installation, Cosign/GPG verification, and key-rotation procedures are documented in [`docs/DISTRIBUTION.md`](DISTRIBUTION.md).
+
+- **Immutability & Retention:** Semver GitHub Releases (`vX.Y.Z`), GHCR image digests, and OCI Helm chart versions are immutable. The GitHub Pages APT and DNF repositories retain the latest 10 published releases in the live pool; older `.deb`/`.rpm` packages remain archived on GitHub Releases.
+- **FIPS 140-3 Integrity:** Standard and `-fips` (`GOFIPS140=v1.0.0`) container tags and OS packages are strictly separated (`concert-fips` conflicts/replaces `concert`) so automated fleet upgrades never silently downgrade a FIPS host to a non-FIPS build.
+- **Deprecation Window:** Breaking changes to Helm `values.yaml`, systemd unit paths, or packaging layout require a major version bump and at least a 90-day deprecation notice in [`docs/CHANGES.md`](CHANGES.md).

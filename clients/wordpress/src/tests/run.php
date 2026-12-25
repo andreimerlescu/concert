@@ -276,10 +276,16 @@ namespace Concert\WordPress\Tests {
     $assertThrows(InvalidArgumentException::class, static fn() => Secret::fromString('changeme'), 'placeholder token rejected');
     $assertThrows(InvalidArgumentException::class, static fn() => Secret::fromString('   '), 'empty token rejected');
 
-    // Status page HTML never leaks secret
+    // Status page HTML never leaks secret and displays publisher attribution
     $html = $adminBar->renderStatusPage();
     $assert(!str_contains($html, $fakeTokenValue), 'status page HTML never discloses token');
     $assert(str_contains($html, 'env:CONCERT_ADMIN_TOKEN'), 'status page shows non-sensitive source');
+    $assert(str_contains($html, 'YAH SOFTWARE LLC'), 'status page displays publisher attribution');
+
+    // Plugin header attributes YAH SOFTWARE LLC as author (never generic "Concert Contributors")
+    $pluginHeader = (string) file_get_contents(__DIR__ . '/../concert-wp.php');
+    $assert(str_contains($pluginHeader, 'Author:            YAH SOFTWARE LLC'), 'plugin header credits YAH SOFTWARE LLC');
+    $assert(!str_contains($pluginHeader, 'Concert Contributors'), 'plugin header omits generic Concert Contributors');
 
     // Secret::fromFile permission enforcement (0644 rejected, 0600 accepted)
     $tmpDir = sys_get_temp_dir() . '/concert-wp-test-' . bin2hex(random_bytes(4));

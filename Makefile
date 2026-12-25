@@ -1,8 +1,10 @@
-BINARY    := concert
-VERSION   := $(shell cat VERSION)
-BIN_DIR   := bin
-DIST_DIR  := dist
-PLATFORMS := linux/amd64 linux/arm64
+BINARY           := concert
+VERSION          := $(shell cat VERSION)
+BIN_DIR          := bin
+DIST_DIR         := dist
+PLATFORMS        := linux/amd64 linux/arm64
+DARWIN_PLATFORMS := darwin/amd64 darwin/arm64
+ALL_PLATFORMS    := $(PLATFORMS) $(DARWIN_PLATFORMS)
 
 BINARIES      := concert wpconcert econcert bench-concert concert-client concert-kv concert-cache concert-watchdog
 FIPS_BINARIES := concert-fips wpconcert-fips econcert-fips
@@ -18,7 +20,7 @@ os   = $(word 1,$(subst /, ,$1))
 arch = $(word 2,$(subst /, ,$1))
 img  = $(if $(IMAGE_PREFIX),$(IMAGE_PREFIX)/$(1),$(1))
 
-.PHONY: all test test-race test-testnet lint clean bench build build-fips dist docker docker-buildx sbom vulncheck checksums $(PLATFORMS)
+.PHONY: all test test-race test-testnet lint clean bench build build-darwin build-all build-fips dist docker docker-buildx sbom vulncheck checksums secret-scan check-selinux-sync packages helm-lint $(ALL_PLATFORMS)
 
 all: lint clean test test-race bench summary build sbom checksums
 
@@ -56,6 +58,20 @@ sbom:
 	python3 scripts/generate-sbom.py --pkg ./cmd/concert-kv --name concert-kv -o $(BIN_DIR)/concert-kv-sbom.cdx.json
 	python3 scripts/generate-sbom.py --pkg ./cmd/concert-cache --name concert-cache -o $(BIN_DIR)/concert-cache-sbom.cdx.json
 	python3 scripts/generate-sbom.py --pkg ./cmd/concert-watchdog --name concert-watchdog -o $(BIN_DIR)/concert-watchdog-sbom.cdx.json
+	python3 scripts/generate-sbom.py --pkg ./cmd/concert-client --name concert-client -o $(BIN_DIR)/concert-client-sbom.cdx.json
+	python3 scripts/generate-sbom.py --pkg ./cmd/bench-concert --name bench-concert -o $(BIN_DIR)/bench-concert-sbom.cdx.json
+
+secret-scan:
+	bash scripts/secret-scan.sh
+
+check-selinux-sync:
+	bash scripts/check-selinux-sync.sh
+
+packages: build build-fips
+	bash scripts/build-packages.sh
+
+helm-lint:
+	helm lint --strict deploy/charts/concert
 
 clean:
 	go clean ./...
@@ -65,6 +81,10 @@ summary:
 	summarize -s useExpanded,internal/server/templates/lib,.git,.idea,summaries,lemmings -x useExpanded,png,jpg,LICENSE
 
 build: $(PLATFORMS)
+
+build-darwin: $(DARWIN_PLATFORMS)
+
+build-all: $(ALL_PLATFORMS)
 
 # FIPS 140-3 validated Go cryptographic module builds (Go 1.24+, Linux only).
 build-fips:
@@ -91,11 +111,23 @@ build-fips:
 checksums:
 	@cd $(BIN_DIR) && shasum -a 256 $$(ls -1 concert-* wpconcert-* econcert-* bench-concert-* | sort -u) > SHA256SUMS.txt
 
-# Package Linux release tarballs, CycloneDX 1.5 SBOMs, and SHA256SUMS.txt into dist/.
-dist: build build-fips sbom
+# Package Linux + Darwin release tarballs, Linux FIPS tarballs, all 8 CycloneDX 1.5 SBOMs, and SHA256SUMS.txt into dist/.
+dist: build-all build-fips sbom
 	@rm -rf $(DIST_DIR)
 	@mkdir -p $(DIST_DIR)
-	@for name in $(BINARIES) $(FIPS_BINARIES); do \
+	@for name in $(BINARIES); do \
+		for plat in $(ALL_PLATFORMS); do \
+			os=$${plat%/*}; \
+			arch=$${plat#*/}; \
+			stage=$$(mktemp -d); \
+			cp $(BIN_DIR)/$$name-$$os-$$arch $$stage/$$name; \
+			chmod 0755 $$stage/$$name; \
+			cp LICENSE VERSION $$stage/; \
+			COPYFILE_DISABLE=1 tar -C $$stage -czf $(DIST_DIR)/$$name-$(VERSION)-$$os-$$arch.tar.gz $$name LICENSE VERSION; \
+			rm -rf $$stage; \
+		done; \
+	done
+	@for name in $(FIPS_BINARIES); do \
 		for arch in amd64 arm64; do \
 			stage=$$(mktemp -d); \
 			cp $(BIN_DIR)/$$name-linux-$$arch $$stage/$$name; \
@@ -105,16 +137,13 @@ dist: build build-fips sbom
 			rm -rf $$stage; \
 		done; \
 	done
-	@cp $(BIN_DIR)/concert-sbom.cdx.json $(DIST_DIR)/concert-$(VERSION)-sbom.cdx.json
-	@cp $(BIN_DIR)/wpconcert-sbom.cdx.json $(DIST_DIR)/wpconcert-$(VERSION)-sbom.cdx.json
-	@cp $(BIN_DIR)/econcert-sbom.cdx.json $(DIST_DIR)/econcert-$(VERSION)-sbom.cdx.json
-	@cp $(BIN_DIR)/concert-kv-sbom.cdx.json $(DIST_DIR)/concert-kv-$(VERSION)-sbom.cdx.json
-	@cp $(BIN_DIR)/concert-cache-sbom.cdx.json $(DIST_DIR)/concert-cache-$(VERSION)-sbom.cdx.json
-	@cp $(BIN_DIR)/concert-watchdog-sbom.cdx.json $(DIST_DIR)/concert-watchdog-$(VERSION)-sbom.cdx.json
+	@for name in $(BINARIES); do \
+		cp $(BIN_DIR)/$$name-sbom.cdx.json $(DIST_DIR)/$$name-$(VERSION)-sbom.cdx.json; \
+	done
 	@cd $(DIST_DIR) && shasum -a 256 *.tar.gz *.cdx.json > SHA256SUMS.txt
-	@echo "Packaged Linux $(VERSION) release artifacts in $(DIST_DIR)/"
+	@echo "Packaged Linux + Darwin $(VERSION) release artifacts in $(DIST_DIR)/"
 
-# Build local distroless container images for all editions and companion daemons.
+# Build local distroless container images for all 8 editions and companion binaries.
 docker:
 	docker build -f Dockerfile --build-arg VERSION=$(VERSION) \
 		-t $(call img,concert):$(VERSION) -t $(call img,concert):latest .
@@ -128,6 +157,10 @@ docker:
 		-t $(call img,concert-cache):$(VERSION) -t $(call img,concert-cache):latest .
 	docker build -f Dockerfile.watchdog --build-arg VERSION=$(VERSION) \
 		-t $(call img,concert-watchdog):$(VERSION) -t $(call img,concert-watchdog):latest .
+	docker build -f Dockerfile.client --build-arg VERSION=$(VERSION) \
+		-t $(call img,concert-client):$(VERSION) -t $(call img,concert-client):latest .
+	docker build -f Dockerfile.bench --build-arg VERSION=$(VERSION) \
+		-t $(call img,bench-concert):$(VERSION) -t $(call img,bench-concert):latest .
 
 # Build multi-arch Linux (amd64 + arm64) distroless images via Docker Buildx.
 # Pass IMAGE_PREFIX=ghcr.io/andreimerlescu DOCKER_PUSH=true to publish manifests.
@@ -150,8 +183,14 @@ docker-buildx:
 	docker buildx build --platform $(DOCKER_PLATFORMS) -f Dockerfile.watchdog --build-arg VERSION=$(VERSION) \
 		-t $(call img,concert-watchdog):$(VERSION) -t $(call img,concert-watchdog):latest \
 		$(if $(filter true,$(DOCKER_PUSH)),--push,) .
+	docker buildx build --platform $(DOCKER_PLATFORMS) -f Dockerfile.client --build-arg VERSION=$(VERSION) \
+		-t $(call img,concert-client):$(VERSION) -t $(call img,concert-client):latest \
+		$(if $(filter true,$(DOCKER_PUSH)),--push,) .
+	docker buildx build --platform $(DOCKER_PLATFORMS) -f Dockerfile.bench --build-arg VERSION=$(VERSION) \
+		-t $(call img,bench-concert):$(VERSION) -t $(call img,bench-concert):latest \
+		$(if $(filter true,$(DOCKER_PUSH)),--push,) .
 
-$(PLATFORMS):
+$(ALL_PLATFORMS):
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=0 GOOS=$(call os,$@) GOARCH=$(call arch,$@) \
 		go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \

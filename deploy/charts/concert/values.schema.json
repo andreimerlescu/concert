@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Concert Helm Chart Values Schema",
+  "type": "object",
+  "required": ["edition", "workloadKind", "replicaCount", "config"],
+  "properties": {
+    "edition": {
+      "type": "string",
+      "enum": ["concert", "wpconcert", "econcert"]
+    },
+    "fips": {
+      "type": "boolean"
+    },
+    "workloadKind": {
+      "type": "string",
+      "enum": ["Deployment", "StatefulSet"]
+    },
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "config": {
+      "type": "object",
+      "required": ["listen", "upstream"],
+      "properties": {
+        "listen": { "type": "string", "minLength": 1 },
+        "upstream": { "type": "string", "minLength": 1 },
+        "capacity": { "type": "integer", "minimum": 1 },
+        "maxQueue": { "type": "integer", "minimum": 0 },
+        "hardened": { "type": "boolean" },
+        "sharedQueue": { "type": "boolean" }
+      }
+    },
+    "kv": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "externalAddr": { "type": "string" },
+        "replicas": { "type": "integer", "minimum": 1 },
+        "existingSecret": { "type": "string" },
+        "secretKey": { "type": "string", "minLength": 1 }
+      }
+    },
+    "cache": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicas": { "type": "integer", "minimum": 1 },
+        "existingSecret": { "type": "string" },
+        "secretKey": { "type": "string", "minLength": 1 }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "mountPath": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "cache": { "properties": { "enabled": { "const": true } }, "required": ["enabled"] } },
+        "required": ["cache"]
+      },
+      "then": {
+        "properties": {
+          "cache": {
+            "properties": { "existingSecret": { "type": "string", "minLength": 1 } },
+            "required": ["existingSecret"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "kv": { "properties": { "enabled": { "const": true } }, "required": ["enabled"] } },
+        "required": ["kv"]
+      },
+      "then": {
+        "properties": {
+          "kv": {
+            "properties": { "existingSecret": { "type": "string", "minLength": 1 } },
+            "required": ["existingSecret"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "config": { "properties": { "sharedQueue": { "const": true } }, "required": ["sharedQueue"] }
+        },
+        "required": ["config"]
+      },
+      "then": {
+        "allOf": [
+          { "properties": { "edition": { "const": "econcert" } } },
+          {
+            "anyOf": [
+              { "properties": { "kv": { "properties": { "enabled": { "const": true } }, "required": ["enabled"] } } },
+              { "properties": { "kv": { "properties": { "externalAddr": { "type": "string", "minLength": 1 } }, "required": ["externalAddr"] } } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "config": { "properties": { "hardened": { "const": true } }, "required": ["hardened"] }
+        },
+        "required": ["config"]
+      },
+      "then": {
+        "properties": {
+          "edition": { "const": "econcert" },
+          "secrets": {
+            "properties": { "existingSecret": { "type": "string", "minLength": 1 } },
+            "required": ["existingSecret"]
+          }
+        },
+        "required": ["secrets"]
+      }
+    }
+  ]
+}

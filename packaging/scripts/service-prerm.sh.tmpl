@@ -1,0 +1,18 @@
+#!/bin/sh
+# Parameterized service prerm template (@@UNIT@@).
+# Stops service on removal (Debian remove; RPM $1 = 0). Preserves /etc/concert & /var/lib/concert*.
+set -eu
+
+UNIT="@@UNIT@@"
+
+should_stop=0
+if [ "${1:-}" = "remove" ]; then
+    should_stop=1
+elif [ "${1:-1}" = "0" ]; then
+    should_stop=1
+fi
+
+if [ "$should_stop" -eq 1 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl stop "$UNIT" >/dev/null 2>&1 || true
+    systemctl disable "$UNIT" >/dev/null 2>&1 || true
+fi

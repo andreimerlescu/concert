@@ -1,0 +1,15 @@
+edition: concert
+fips: false
+workloadKind: Deployment
+replicaCount: 2
+config:
+  upstream: "http://origin-0.origin.svc.cluster.local:3000"
+secrets:
+  existingSecret: concert-core-secrets
+observability:
+  serviceMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+  grafanaDashboard:
+    enabled: true

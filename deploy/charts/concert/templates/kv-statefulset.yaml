@@ -1,0 +1,79 @@
+{{- if .Values.kv.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "concert.fullname" . }}-kv
+  labels:
+    {{- include "concert.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kv
+spec:
+  serviceName: {{ include "concert.fullname" . }}-kv-headless
+  replicas: {{ .Values.kv.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "concert.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: kv
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "concert.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: kv
+    spec:
+      serviceAccountName: {{ include "concert.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: concert-kv
+          image: {{ include "concert.kvImage" . | quote }}
+          imagePullPolicy: {{ .Values.kv.image.pullPolicy }}
+          args:
+            - "-listen"
+            - {{ printf ":%d" (int .Values.kv.port) | quote }}
+            - "-data-dir"
+            - "/var/lib/concert-kv"
+            - "-max-memory"
+            - {{ .Values.kv.maxMemory | quote }}
+          ports:
+            - name: resp
+              containerPort: {{ .Values.kv.port }}
+              protocol: TCP
+          env:
+            - name: CONCERT_KV_PASSWORD_FILE
+              value: {{ printf "/run/secrets/concert-kv/%s" .Values.kv.secretKey | quote }}
+          resources:
+            {{- toYaml .Values.kv.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: kv-data
+              mountPath: /var/lib/concert-kv
+            - name: kv-secret
+              mountPath: /run/secrets/concert-kv
+              readOnly: true
+      volumes:
+        {{- if not .Values.kv.persistence.enabled }}
+        - name: kv-data
+          emptyDir: {}
+        {{- end }}
+        - name: kv-secret
+          secret:
+            secretName: {{ .Values.kv.existingSecret | quote }}
+            defaultMode: 0400
+  {{- if .Values.kv.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: kv-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- if .Values.kv.persistence.storageClassName }}
+        storageClassName: {{ .Values.kv.persistence.storageClassName | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.kv.persistence.size | quote }}
+  {{- end }}
+{{- end }}

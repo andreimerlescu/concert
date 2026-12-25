@@ -506,6 +506,13 @@ func buildSiteConfig(base config, gf configfile.GlobalConfig, sc configfile.Site
 		}
 		cfg.maxUploadTime = d
 	}
+	if gf.MaxBodyBytes != "" {
+		n, err := configfile.ParseByteSize(gf.MaxBodyBytes)
+		if err != nil {
+			return config{}, fmt.Errorf("invalid global max_body_bytes %q: %w", gf.MaxBodyBytes, err)
+		}
+		cfg.maxBodyBytes = n
+	}
 	if gf.UpstreamTimeout != "" {
 		d, err := parseDurationOrOff(gf.UpstreamTimeout)
 		if err != nil {
@@ -731,6 +738,13 @@ func buildSiteConfig(base config, gf configfile.GlobalConfig, sc configfile.Site
 			return config{}, fmt.Errorf("invalid max_upload_time %q: %w", sc.MaxUploadTime, err)
 		}
 		cfg.maxUploadTime = d
+	}
+	if sc.MaxBodyBytes != "" {
+		n, err := configfile.ParseByteSize(sc.MaxBodyBytes)
+		if err != nil {
+			return config{}, fmt.Errorf("invalid max_body_bytes %q: %w", sc.MaxBodyBytes, err)
+		}
+		cfg.maxBodyBytes = n
 	}
 	if sc.UpstreamTimeout != "" {
 		d, err := parseDurationOrOff(sc.UpstreamTimeout)

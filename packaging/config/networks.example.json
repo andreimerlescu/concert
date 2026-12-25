@@ -1,0 +1,14 @@
+{
+  "xrpl:0": {
+    "rpc": "https://xrplcluster.com"
+  },
+  "stellar:pubnet": {
+    "rpc": "https://horizon.stellar.org"
+  },
+  "hedera:mainnet": {
+    "rpc": "https://mainnet-public.mirrornode.hedera.com"
+  },
+  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": {
+    "rpc": "https://api.mainnet-beta.solana.com"
+  }
+}

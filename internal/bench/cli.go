@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andreimerlescu/concert"
 	"github.com/andreimerlescu/concert/internal/capacity"
 )
 
@@ -108,11 +109,16 @@ func CLI(args []string, out, errOut io.Writer) error {
 	capPath := fs.String("capacity-file", "", "write capacity.json here for a leaf Concert (see -data-dir)")
 	dataDir := fs.String("data-dir", "", "shorthand for -capacity-file <data-dir>/capacity.json")
 	quiet := fs.Bool("quiet", false, "no progress lines")
+	showVersion := fs.Bool("version", false, "print version and exit")
 	hdr := headerFlags{}
 	fs.Var(hdr, "header", "extra request header, Name: value (repeatable)")
 	floodHdr := headerFlags{}
 	fs.Var(floodHdr, "flood-header", "extra request header sent only by flood cohort, Name: value (repeatable)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *showVersion {
+		_, err := fmt.Fprintf(out, "bench-concert %s\n", concert.Version())
 		return err
 	}
 	if *target == "" {

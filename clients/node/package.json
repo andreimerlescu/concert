@@ -2,6 +2,16 @@
   "name": "@concert/client",
   "version": "1.0.0",
   "description": "Zero-dependency TypeScript/ESM client for Concert virtual waiting rooms (priority middleware, stateless Ed25519 rm1 passes, queue signal parsing, active cache purge, and crypto-only AI agent bidding).",
+  "author": {
+    "name": "YAH SOFTWARE LLC",
+    "url": "https://github.com/andreimerlescu/concert"
+  },
+  "homepage": "https://github.com/andreimerlescu/concert",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/andreimerlescu/concert.git",
+    "directory": "clients/node"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

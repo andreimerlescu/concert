@@ -37,6 +37,8 @@ declare(strict_types=1);
  *
  * The application decides the facts; Concert decides what each rank gets
  * when the site is busy.
+ *
+ * @author YAH SOFTWARE LLC (Andrei Merlescu)
  */
 
 const CONCERT_RANKS = ['guest', 'member', 'prospect', 'customer', 'subscriber', 'checkout', 'staff'];

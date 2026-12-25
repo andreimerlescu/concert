@@ -65,6 +65,8 @@ ruby -Iclients/ruby/src/lib clients/ruby/src/test/concert_client_test.rb
 - `CONCERT_ADMIN_TOKEN_FILE` enforces POSIX mode `0600` or stricter.
 - TLS peer verification is always enabled; plain `http://` is restricted to loopback hosts unless explicitly enabled.
 
-## License
+## Author & License
+
+Authored and published by **YAH SOFTWARE LLC** (created by Andrei Merlescu).
 
 Apache License 2.0 — see [LICENSE](LICENSE).

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -70,6 +71,7 @@ type GlobalConfig struct {
 	ClearQueueOnStart        opt.Option[bool]    `json:"clear_queue_on_start,omitzero"`
 	BodyReadIdleTimeout      string              `json:"body_read_idle_timeout,omitempty"`
 	MaxUploadTime            string              `json:"max_upload_time,omitempty"`
+	MaxBodyBytes             string              `json:"max_body_bytes,omitempty"`
 	UpstreamTimeout          string              `json:"upstream_timeout,omitempty"`
 	UpstreamBodyIdleTimeout  string              `json:"upstream_body_idle_timeout,omitempty"`
 	UpstreamCBFailures       opt.Option[int]     `json:"upstream_cb_failures,omitzero"`
@@ -134,6 +136,7 @@ type SiteConfig struct {
 	ClearQueueOnStart        opt.Option[bool]    `json:"clear_queue_on_start,omitzero"`
 	BodyReadIdleTimeout      string              `json:"body_read_idle_timeout,omitempty"`
 	MaxUploadTime            string              `json:"max_upload_time,omitempty"`
+	MaxBodyBytes             string              `json:"max_body_bytes,omitempty"`
 	UpstreamTimeout          string              `json:"upstream_timeout,omitempty"`
 	UpstreamBodyIdleTimeout  string              `json:"upstream_body_idle_timeout,omitempty"`
 	UpstreamCBFailures       opt.Option[int]     `json:"upstream_cb_failures,omitzero"`
@@ -254,6 +257,11 @@ func (f *File) NormalizeAndValidate() error {
 				return fmt.Errorf("site %s: invalid max_upload_time %q", s.Hosts[0], s.MaxUploadTime)
 			}
 		}
+		if s.MaxBodyBytes != "" {
+			if _, err := ParseByteSize(s.MaxBodyBytes); err != nil {
+				return fmt.Errorf("site %s: invalid max_body_bytes %q: %w", s.Hosts[0], s.MaxBodyBytes, err)
+			}
+		}
 		if err := validateCommonTimers("site "+s.Hosts[0],
 			s.TokenTTL, s.FirstPollGrace, s.ReadyGrace, s.IdlePollTTL, s.Reaper, s.RetryAfter,
 			s.UpstreamTimeout, s.UpstreamBodyIdleTimeout, s.UpstreamCBFailures, s.UpstreamCBCooldown,
@@ -296,6 +304,11 @@ func (f *File) NormalizeAndValidate() error {
 		d, err := time.ParseDuration(f.Global.MaxUploadTime)
 		if err != nil || d < 0 {
 			return fmt.Errorf("global: invalid max_upload_time %q", f.Global.MaxUploadTime)
+		}
+	}
+	if f.Global.MaxBodyBytes != "" {
+		if _, err := ParseByteSize(f.Global.MaxBodyBytes); err != nil {
+			return fmt.Errorf("global: invalid max_body_bytes %q: %w", f.Global.MaxBodyBytes, err)
 		}
 	}
 	if err := validateCommonTimers("global",
@@ -470,6 +483,56 @@ func NormalizeHost(raw string) (string, error) {
 		return "*." + h, nil
 	}
 	return h, nil
+}
+
+// ParseByteSize parses a non-negative byte size specification such as "0",
+// "off", "1048576", "64K", "10M", "10MiB", or "1G" into a signed byte count.
+//
+// Binary units apply to suffixed values (K/KB/KiB = 1024, M/MB/MiB = 1024^2,
+// G/GB/GiB = 1024^3, T/TB/TiB = 1024^4, B = 1, case-insensitive). "0" and
+// "off" return 0 (unlimited). Negative numbers, fractional values, unknown
+// units, and int64 overflows return an error.
+func ParseByteSize(raw string) (int64, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, errors.New("byte size must not be empty")
+	}
+	if strings.EqualFold(s, "off") {
+		return 0, nil
+	}
+	// Find boundary between leading ASCII digits and optional unit suffix.
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i == 0 {
+		return 0, fmt.Errorf("expected non-negative integer with optional unit (B, K, M, G, T) or off")
+	}
+	numStr := s[:i]
+	unit := strings.ToLower(s[i:])
+	n, err := strconv.ParseInt(numStr, 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("byte size %q out of range", raw)
+	}
+	var mult int64
+	switch unit {
+	case "", "b":
+		mult = 1
+	case "k", "kb", "kib":
+		mult = 1 << 10
+	case "m", "mb", "mib":
+		mult = 1 << 20
+	case "g", "gb", "gib":
+		mult = 1 << 30
+	case "t", "tb", "tib":
+		mult = 1 << 40
+	default:
+		return 0, fmt.Errorf("unknown byte size unit %q (supported: B, K, KB, KiB, M, MB, MiB, G, GB, GiB, T, TB, TiB)", s[i:])
+	}
+	if n > math.MaxInt64/mult {
+		return 0, fmt.Errorf("byte size %q overflows int64", raw)
+	}
+	return n * mult, nil
 }
 
 func validateRateLimitDirective(raw string) error {
@@ -949,6 +1012,10 @@ func (p *parser) parseGlobalBlock(g *GlobalConfig) error {
 			if g.MaxUploadTime, err = requireOneArg(dir, args); err != nil {
 				return err
 			}
+		case "max_body_bytes":
+			if g.MaxBodyBytes, err = requireOneArg(dir, args); err != nil {
+				return err
+			}
 		case "upstream_timeout":
 			if g.UpstreamTimeout, err = requireOneArg(dir, args); err != nil {
 				return err
@@ -1224,6 +1291,10 @@ body:
 			if s.MaxUploadTime, err = requireOneArg(dir, args); err != nil {
 				return s, err
 			}
+		case "max_body_bytes":
+			if s.MaxBodyBytes, err = requireOneArg(dir, args); err != nil {
+				return s, err
+			}
 		case "upstream_timeout":
 			if s.UpstreamTimeout, err = requireOneArg(dir, args); err != nil {
 				return s, err
@@ -1319,7 +1390,7 @@ func FormatConcertfile(f *File) string {
 		g.RoomVerifyKeys != "" || g.RoomSignedMaxTTL != "" || g.RoomLeaseFraction.IsSome() ||
 		g.TokenTTL != "" || g.FirstPollGrace != "" || g.ReadyGrace != "" || g.IdlePollTTL != "" ||
 		g.Reaper != "" || g.RetryAfter > 0 || g.BusyHTML != "" || g.ClearQueueOnStart.IsSome() ||
-		g.BodyReadIdleTimeout != "" || g.MaxUploadTime != "" || g.UpstreamTimeout != "" ||
+		g.BodyReadIdleTimeout != "" || g.MaxUploadTime != "" || g.MaxBodyBytes != "" || g.UpstreamTimeout != "" ||
 		g.UpstreamBodyIdleTimeout != "" || g.UpstreamCBFailures.IsSome() || g.UpstreamCBCooldown != "" ||
 		g.UpstreamHealthPath != "" || g.UpstreamHealthInterval != ""
 	if hasGlobal {
@@ -1399,6 +1470,9 @@ func FormatConcertfile(f *File) string {
 		}
 		if g.MaxUploadTime != "" {
 			fmt.Fprintf(&b, "    max_upload_time %s\n", quote(g.MaxUploadTime))
+		}
+		if g.MaxBodyBytes != "" {
+			fmt.Fprintf(&b, "    max_body_bytes %s\n", quote(g.MaxBodyBytes))
 		}
 		if g.UpstreamTimeout != "" {
 			fmt.Fprintf(&b, "    upstream_timeout %s\n", quote(g.UpstreamTimeout))
@@ -1504,6 +1578,9 @@ func FormatConcertfile(f *File) string {
 		}
 		if s.MaxUploadTime != "" {
 			fmt.Fprintf(&b, "    max_upload_time %s\n", quote(s.MaxUploadTime))
+		}
+		if s.MaxBodyBytes != "" {
+			fmt.Fprintf(&b, "    max_body_bytes %s\n", quote(s.MaxBodyBytes))
 		}
 		if s.UpstreamTimeout != "" {
 			fmt.Fprintf(&b, "    upstream_timeout %s\n", quote(s.UpstreamTimeout))

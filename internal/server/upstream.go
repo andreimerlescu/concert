@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -13,10 +14,14 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/andreimerlescu/concert/internal/i18n"
+	"github.com/andreimerlescu/concert/internal/waitingroom"
 )
 
 // Multi-upstream pool with least-inflight load balancing, circuit breaking,
@@ -501,13 +506,29 @@ func newEnterpriseProxy(cfg config, stats *counters, modify func(*http.Response)
 			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
+			if limit, ok := isBodyTooLarge(req.Context(), err); ok {
+				if stats != nil {
+					stats.bodyTooLarge.Add(1)
+				}
+				apiJSON := cfg.apiJSON
+				if st := bodyLimitStateFrom(req.Context()); st != nil {
+					apiJSON = st.apiJSON
+				}
+				writeBodyTooLarge(w, req, apiJSON, limit)
+				return
+			}
 			if errors.Is(err, context.Canceled) {
 				return
 			}
 			if stats != nil {
 				stats.upstreamErrors.Add(1)
 			}
+			fb, _ := upstreamFallbackFrom(req.Context())
 			if errors.Is(err, errCircuitOpen) {
+				if shouldServeUpstreamWaitingRoom(req, fb) {
+					writeUpstreamWaitingRoom(w, req, fb, cfg.retryAfter)
+					return
+				}
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 				w.Header().Set("Retry-After", "5")
 				w.WriteHeader(http.StatusServiceUnavailable)
@@ -515,12 +536,118 @@ func newEnterpriseProxy(cfg config, stats *counters, modify func(*http.Response)
 				return
 			}
 			log.Printf("upstream error %s %s: %v", req.Method, req.URL.Path, err)
+			if shouldServeUpstreamWaitingRoom(req, fb) {
+				writeUpstreamWaitingRoom(w, req, fb, cfg.retryAfter)
+				return
+			}
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusBadGateway)
 			_, _ = w.Write([]byte("upstream unavailable\n"))
 		},
 	}
 	return proxy, pool, nil
+}
+
+type ctxUpstreamFallbackKey struct{}
+
+// upstreamFallbackState carries immutable per-request context into
+// ReverseProxy.ErrorHandler so browser HTML navigations receive Concert's
+// Waiting Room Studio save-face page when the upstream is unreachable or its
+// circuit breaker is open, while APIs, assets, streams, keyed agents, and
+// edge-to-leaf hop calls keep their raw protocol error responses.
+type upstreamFallbackState struct {
+	app          *app
+	retryAfter   int
+	isAgent      bool
+	isUpgrade    bool
+	trafficClass trafficClass
+}
+
+var placeholderNoAutoReload = []byte("{{.NoAutoReloadAttr}}")
+
+func withUpstreamFallback(req *http.Request, st upstreamFallbackState) *http.Request {
+	return req.WithContext(context.WithValue(req.Context(), ctxUpstreamFallbackKey{}, st))
+}
+
+func upstreamFallbackFrom(ctx context.Context) (upstreamFallbackState, bool) {
+	st, ok := ctx.Value(ctxUpstreamFallbackKey{}).(upstreamFallbackState)
+	return st, ok
+}
+
+func shouldServeUpstreamWaitingRoom(req *http.Request, st upstreamFallbackState) bool {
+	if req == nil || !wantsHTML(req) {
+		return false
+	}
+	if _, isHop := hopInClientIP(req.Context()); isHop {
+		return false
+	}
+	if st.isAgent || st.isUpgrade || req.Header.Get("Concert-Session") != "" {
+		return false
+	}
+	if strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
+		return false
+	}
+	if st.trafficClass == classAsset || st.trafficClass == classStream {
+		return false
+	}
+	return true
+}
+
+func writeUpstreamWaitingRoom(w http.ResponseWriter, req *http.Request, st upstreamFallbackState, fallbackRetryAfter int) {
+	retryAfter := st.retryAfter
+	if retryAfter <= 0 {
+		retryAfter = fallbackRetryAfter
+	}
+	if retryAfter <= 0 {
+		retryAfter = 5
+	}
+	retryStr := strconv.Itoa(retryAfter)
+
+	raw := defaultUnavailableHTML
+	if len(raw) == 0 {
+		raw = defaultBusyHTML
+	}
+	noAutoAttr := []byte(nil)
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		noAutoAttr = []byte(` data-no-auto-reload="1"`)
+	}
+	base := bytes.ReplaceAll(raw, placeholderRetryAfter, []byte(retryStr))
+	base = bytes.ReplaceAll(base, placeholderNoAutoReload, noAutoAttr)
+
+	wrCfg := waitingroom.DefaultConfig()
+	if st.app != nil {
+		wrCfg = st.app.waitingRoomConfig()
+	}
+	queryLang := ""
+	if req.URL != nil {
+		queryLang = strings.TrimSpace(req.URL.Query().Get("lang"))
+	}
+	cookieLang := ""
+	if ck, err := req.Cookie("concert_lang"); err == nil {
+		cookieLang = ck.Value
+	}
+	locale := i18n.Negotiate(queryLang, cookieLang, req.Header.Get("Accept-Language"), wrCfg.DefaultLocale)
+
+	page, err := waitingroom.RenderHTML(base, wrCfg, locale, waitingroom.RenderOptions{})
+	csp := waitingroom.ContentSecurityPolicy(wrCfg)
+	if err != nil {
+		page = base
+		csp = busyPageCSP
+	}
+
+	h := w.Header()
+	h.Del("Content-Length")
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Retry-After", retryStr)
+	h.Set("Content-Security-Policy", csp)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Frame-Options", "DENY")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	if req.Method != http.MethodHead {
+		_, _ = w.Write(page)
+	}
 }
 
 var errCircuitOpen = errors.New("upstream circuit breaker open")
@@ -641,7 +768,7 @@ func (t *trackedTransport) attempt(b *upstreamBackend, req *http.Request) (*http
 		if cancelBody != nil {
 			cancelBody()
 		}
-		if !errors.Is(err, context.Canceled) {
+		if _, tooLarge := isBodyTooLarge(parentCtx, err); !tooLarge && !errors.Is(err, context.Canceled) {
 			if b.recordFailure(t.pool.cbThreshold, t.pool.cbCooldown, err.Error(), time.Now()) && t.pool.onCircuitOpen != nil {
 				t.pool.onCircuitOpen(b.target.Redacted(), err.Error())
 			}

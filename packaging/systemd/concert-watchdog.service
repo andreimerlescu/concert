@@ -1,0 +1,43 @@
+[Unit]
+Description=Concert Independent Liveness and Recovery Supervisor (concert-watchdog)
+Documentation=https://github.com/andreimerlescu/concert
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=concert
+Group=concert
+EnvironmentFile=/etc/concert/concert-watchdog.env
+ExecStart=/usr/bin/concert-watchdog -health-url ${CONCERT_WATCHDOG_HEALTH_URL} -ready-url ${CONCERT_WATCHDOG_READY_URL} -metrics-url ${CONCERT_WATCHDOG_METRICS_URL} -clear-url ${CONCERT_WATCHDOG_CLEAR_URL} -interval ${CONCERT_WATCHDOG_INTERVAL} -timeout ${CONCERT_WATCHDOG_TIMEOUT}
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=16384
+TimeoutStopSec=45s
+
+RuntimeDirectory=concert
+RuntimeDirectoryMode=0750
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

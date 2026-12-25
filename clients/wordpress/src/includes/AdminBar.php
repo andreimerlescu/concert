@@ -147,6 +147,7 @@ final class AdminBar
             . '<tr><th>Endpoint URL</th><td><code>' . $esc($endpoint) . '</code></td></tr>'
             . '<tr><th>Admin Bearer Token</th><td>' . $esc($tokenState) . '</td></tr>'
             . '<tr><th>Priority Ranks</th><td><code>staff &gt; checkout &gt; subscriber &gt; customer &gt; prospect &gt; member &gt; guest</code></td></tr>'
+            . '<tr><th>Publisher</th><td>YAH SOFTWARE LLC (created by Andrei Merlescu)</td></tr>'
             . '</tbody>'
             . '</table>'
             . '</div>';

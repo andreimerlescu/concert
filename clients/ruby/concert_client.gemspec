@@ -5,7 +5,7 @@ require_relative "src/lib/concert_client/version"
 Gem::Specification.new do |spec|
   spec.name          = "concert_client"
   spec.version       = ConcertClient::VERSION
-  spec.authors       = ["Andrei Merlescu"]
+  spec.authors       = ["YAH SOFTWARE LLC", "Andrei Merlescu"]
   spec.summary       = "Official zero-dependency Ruby client SDK for Concert waiting-room reverse proxy"
   spec.description   = "Pure Ruby stdlib SDK for Concert: Concert-Priority Rack/Rails middleware, waiting-room signal header parsing, rm1 Ed25519 pass/lease tokens, authenticated cache purge, and 100% crypto-only AI agent bidding (xrpl, stellar, hedera, solana)."
   spec.homepage      = "https://github.com/andreimerlescu/concert"

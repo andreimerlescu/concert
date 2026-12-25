@@ -28,6 +28,8 @@ npm test
 - [Active Page Cache Purge (`POST /_room/cache/purge`)](docs/cache-purge.md)
 - [Crypto-Only AI Agent Bidding (`xrpl`, `stellar`, `hedera`, `solana`)](docs/agent-bidding.md)
 
-## License
+## Author & License
+
+Authored and published by **YAH SOFTWARE LLC** (created by Andrei Merlescu).
 
 Apache License 2.0 — see [LICENSE](LICENSE).

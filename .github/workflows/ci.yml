@@ -1,0 +1,273 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  go-verify:
+    name: Go Verify, Race, Vulncheck & Policy Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify go.mod and formatting
+        run: |
+          go version
+          go mod verify
+          unformatted="$(gofmt -l .)"
+          if [[ -n "$unformatted" ]]; then
+            echo "Unformatted Go files:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+
+      - name: Verify root Go file rule
+        run: |
+          stray="$(find . -maxdepth 1 -name '*.go' ! -name version.go)"
+          if [[ -n "$stray" ]]; then
+            echo "Unexpected root Go files: $stray" >&2
+            exit 1
+          fi
+
+      - name: Secret scan & SELinux sync check
+        run: |
+          bash scripts/secret-scan.sh
+          bash scripts/check-selinux-sync.sh
+          diff -u deploy/observability/grafana-dashboard.json deploy/charts/concert/files/grafana-dashboard.json
+
+      - name: Lint (3-edition matrix)
+        run: make lint
+
+      - name: Unit & Race Tests (3-edition matrix)
+        run: |
+          make test
+          make test-race
+
+      - name: Vulnerability scan (govulncheck)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          make vulncheck
+
+  build-and-homebrew:
+    name: Build Matrix, SBOMs & Homebrew Formulae
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build Linux + Darwin + FIPS artifacts & 8 SBOMs
+        run: |
+          make dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Verify -version on all 8 native Linux amd64 binaries
+        run: |
+          ver="$(cat VERSION | tr -d '[:space:]')"
+          for bin in concert wpconcert econcert concert-kv concert-cache concert-watchdog concert-client bench-concert; do
+            out="$("bin/${bin}-linux-amd64" -version)"
+            echo "$bin -> $out"
+            grep -Fq "$ver" <<< "$out"
+          done
+
+      - name: Test Homebrew formula renderer & Ruby syntax
+        run: |
+          python3 -m unittest scripts/test_render_homebrew.py
+          ver="$(cat VERSION | tr -d '[:space:]')"
+          python3 scripts/render-homebrew-formulae.py \
+            --version "$ver" \
+            --checksums dist/SHA256SUMS.txt \
+            --out /tmp/homebrew-tap-check
+          for f in /tmp/homebrew-tap-check/Formula/*.rb; do
+            ruby -c "$f"
+          done
+
+  packages-smoke:
+    name: Build .deb / .rpm + SELinux & Clean-Room Install Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build Linux & FIPS binaries
+        run: make build build-fips
+
+      - name: Compile SELinux module (concert.pp) in Rocky Linux 9
+        run: |
+          mkdir -p /tmp/selinux-build
+          cp packaging/selinux/concert.* /tmp/selinux-build/
+          docker run --rm -v /tmp/selinux-build:/work -w /work rockylinux:9 bash -euo pipefail -c '
+            dnf install -y --setopt=install_weak_deps=False selinux-policy-devel make >/dev/null
+            make -f /usr/share/selinux/devel/Makefile concert.pp
+            ls -la concert.pp
+          '
+
+      - name: Install nfpm & build all .deb and .rpm packages
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
+          CONCERT_SELINUX_PP=/tmp/selinux-build/concert.pp bash scripts/build-packages.sh
+
+      - name: Clean-room Debian 12 & Ubuntu 24.04 .deb install/upgrade/coexistence test
+        run: |
+          for img in debian:12 ubuntu:24.04; do
+            echo "==> Testing .deb lifecycle on $img"
+            docker run --rm -v "$PWD/dist/packages:/pkgs:ro" "$img" bash -euo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              dpkg -i \
+                /pkgs/concert-common_*_all.deb \
+                /pkgs/concert_*_amd64.deb \
+                /pkgs/wpconcert_*_amd64.deb \
+                /pkgs/econcert_*_amd64.deb \
+                /pkgs/concert-kv_*_amd64.deb \
+                /pkgs/concert-cache_*_amd64.deb \
+                /pkgs/concert-watchdog_*_amd64.deb \
+                /pkgs/concert-tools_*_amd64.deb
+              for b in concert wpconcert econcert concert-kv concert-cache concert-watchdog concert-client bench-concert; do
+                "/usr/bin/$b" -version
+              done
+              echo "# operator-sentinel" >> /etc/concert/concert.env
+              dpkg -i --force-confold /pkgs/concert_*_amd64.deb
+              grep -q "operator-sentinel" /etc/concert/concert.env
+              dpkg -r concert
+              dpkg -i /pkgs/concert-fips_*_amd64.deb
+              test -f /usr/share/doc/concert-fips/FIPS-140-3.txt
+              /usr/bin/concert -version
+              dpkg -P concert-fips wpconcert econcert concert-kv concert-cache concert-watchdog concert-tools concert-common
+              test ! -d /etc/concert
+            '
+          done
+
+      - name: Clean-room Rocky Linux 9 .rpm install/upgrade/coexistence test
+        run: |
+          docker run --rm -v "$PWD/dist/packages:/pkgs:ro" rockylinux:9 bash -euo pipefail -c '
+            rpm -ivh \
+              /pkgs/concert-common-*.noarch.rpm \
+              /pkgs/concert-[0-9]*.x86_64.rpm \
+              /pkgs/wpconcert-[0-9]*.x86_64.rpm \
+              /pkgs/econcert-[0-9]*.x86_64.rpm \
+              /pkgs/concert-kv-*.x86_64.rpm \
+              /pkgs/concert-cache-*.x86_64.rpm \
+              /pkgs/concert-watchdog-*.x86_64.rpm \
+              /pkgs/concert-tools-*.x86_64.rpm
+            for b in concert wpconcert econcert concert-kv concert-cache concert-watchdog concert-client bench-concert; do
+              "/usr/bin/$b" -version
+            done
+            echo "# operator-sentinel" >> /etc/concert/concert.env
+            rpm -Uvh --replacepkgs /pkgs/concert-[0-9]*.x86_64.rpm
+            grep -q "operator-sentinel" /etc/concert/concert.env
+            rpm -qpl /pkgs/concert-selinux-*.noarch.rpm | grep -q "/usr/share/selinux/packages/concert.pp"
+          '
+
+  helm-verify:
+    name: Helm Chart Lint, Schema & Template Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.1
+
+      - name: Lint chart & render all CI value fixtures
+        run: |
+          helm lint --strict deploy/charts/concert
+          for vf in deploy/charts/concert/ci/*.yaml; do
+            echo "==> Linting & rendering with $vf"
+            helm lint --strict deploy/charts/concert -f "$vf"
+            helm template test-release deploy/charts/concert -f "$vf" > /dev/null
+          done
+
+      - name: Verify values.schema.json rejects unsafe combinations
+        run: |
+          set +e
+          helm template bad-cache deploy/charts/concert --set cache.enabled=true >/dev/null 2>&1
+          rc_cache=$?
+          helm template bad-kv deploy/charts/concert --set kv.enabled=true >/dev/null 2>&1
+          rc_kv=$?
+          helm template bad-sq deploy/charts/concert --set edition=econcert --set config.sharedQueue=true >/dev/null 2>&1
+          rc_sq=$?
+          set -e
+          if [[ "$rc_cache" -eq 0 || "$rc_kv" -eq 0 || "$rc_sq" -eq 0 ]]; then
+            echo "ERROR: values.schema.json failed to reject invalid config (rc: $rc_cache, $rc_kv, $rc_sq)" >&2
+            exit 1
+          fi
+          echo "Schema rejection checks passed."
+
+  docker-smoke:
+    name: Docker Build Smoke (All 8 Dockerfiles)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: concert
+            file: Dockerfile
+          - name: wpconcert
+            file: Dockerfile.wpconcert
+          - name: econcert
+            file: Dockerfile.econcert
+          - name: concert-kv
+            file: Dockerfile.kv
+          - name: concert-cache
+            file: Dockerfile.cache
+          - name: concert-watchdog
+            file: Dockerfile.watchdog
+          - name: concert-client
+            file: Dockerfile.client
+          - name: bench-concert
+            file: Dockerfile.bench
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: concert-ci/${{ matrix.name }}:smoke
+
+      - name: Verify container -version & non-root UID
+        run: |
+          uid="$(docker inspect --format '{{.Config.User}}' "concert-ci/${{ matrix.name }}:smoke")"
+          test "$uid" = "65532:65532"
+          docker run --rm "concert-ci/${{ matrix.name }}:smoke" -version

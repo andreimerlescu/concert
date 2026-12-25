@@ -1,0 +1,45 @@
+[Unit]
+Description=Concert 64-Shard RESP2 Key-Value, Pub/Sub, and WAL State Daemon (concert-kv)
+Documentation=https://github.com/andreimerlescu/concert
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=concert-kv
+Group=concert-kv
+EnvironmentFile=/etc/concert/concert-kv.env
+ExecStart=/usr/bin/concert-kv -listen ${CONCERT_KV_LISTEN} -data-dir /var/lib/concert-kv -max-memory ${CONCERT_KV_MAX_MEMORY}
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=65536
+TimeoutStopSec=30s
+
+StateDirectory=concert-kv
+StateDirectoryMode=0700
+RuntimeDirectory=concert-kv
+RuntimeDirectoryMode=0700
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

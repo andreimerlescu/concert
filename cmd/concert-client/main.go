@@ -38,6 +38,7 @@ import (
 	"syscall"
 	"time"
 
+	concertver "github.com/andreimerlescu/concert"
 	"github.com/andreimerlescu/concert/internal/chain/hedera"
 	"github.com/andreimerlescu/concert/internal/chain/solana"
 	"github.com/andreimerlescu/concert/internal/chain/stellar"
@@ -442,12 +443,16 @@ func main() {
 	}
 }
 
-const usage = "usage: concert-client [--nft | --direct | --wait PATH [-bid -max-bid USD [-bid-chain xrpl|stellar|hedera|solana] [-bid-asset ASSET] [-bid-poll-interval 1s]]]"
+const usage = "usage: concert-client [-version | --nft | --direct | --wait PATH [-bid -max-bid USD [-bid-chain xrpl|stellar|hedera|solana] [-bid-asset ASSET] [-bid-poll-interval 1s]]]"
 
 func run(ctx context.Context, args []string, getenv func(string) string) error {
 	opts, err := parseCLIArgs(args)
 	if err != nil {
 		return err
+	}
+	if opts.showVersion {
+		fmt.Printf("concert-client %s\n", concertver.Version())
+		return nil
 	}
 	nft, direct, waitPath := opts.nft, opts.direct, opts.waitPath
 	origin := strings.TrimRight(env("CONCERT_ORIGIN", "http://127.0.0.1:8080"), "/")

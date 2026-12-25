@@ -499,6 +499,7 @@ func (g *generation) microCacheMiddleware(c *gin.Context) {
 		// Ensure Concert-Priority grants can still bind if the leader hits a
 		// non-cacheable origin response carrying Concert-Priority.
 		req := selectBackendForRequest(r, g.upstreams)
+		req = withUpstreamFallback(req, g.upstreamFallbackState(c))
 		req = g.edgeClaim(c, req)
 		if hopIP, ok := hopInClientIP(req.Context()); ok {
 			req = withFastCGIClientIP(req, hopIP.String())

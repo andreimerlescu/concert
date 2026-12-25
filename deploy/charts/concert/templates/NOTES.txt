@@ -1,0 +1,12 @@
+Concert Suite ({{ .Values.edition }}{{ if .Values.fips }} FIPS 140-3{{ end }}) has been deployed!
+
+1. Check pod readiness:
+   kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+2. Verify health locally via port-forward:
+   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "concert.fullname" . }} 8080:{{ .Values.service.httpPort }}
+   curl -fsS http://127.0.0.1:8080/_room/healthz
+
+3. Security reminder:
+   - Never pass secrets in values.yaml; mount pre-created Kubernetes Secrets via secrets.existingSecret, kv.existingSecret, and cache.existingSecret.
+   - Verify published OCI image & chart signatures with Cosign (see docs/DISTRIBUTION.md).

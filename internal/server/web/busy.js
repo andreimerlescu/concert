@@ -1,6 +1,11 @@
 'use strict';
 (()=>{
     const $=id=>document.getElementById(id);
+    const accentHex=(document.body&&document.body.getAttribute('data-accent'))||'';
+    if(/^#[0-9A-Fa-f]{6}$/.test(accentHex)){
+        document.documentElement.style.setProperty('--accent',accentHex);
+    }
+    const noAutoReload=!!(document.body&&document.body.dataset&&document.body.dataset.noAutoReload==='1');
     const raw=parseInt(document.body&&document.body.dataset?document.body.dataset.retryAfter:'',10);
     const base=Number.isFinite(raw)&&raw>0?raw:5;
     // Apply 0-20% positive jitter so burst reconnects do not synchronize.
@@ -35,6 +40,16 @@
             e.preventDefault();
             retryNow();
         });
+    }
+
+    if(noAutoReload){
+        const countdown=$('retry-countdown');
+        if(countdown)countdown.textContent='—';
+        const timer=$('retry-timer');
+        if(timer)timer.textContent='Manual';
+        const state=$('busy-state');
+        if(state)state.textContent='Automatic retry paused for form submission';
+        return;
     }
 
     render(delayMs);

@@ -73,6 +73,8 @@ PYTHONPATH=clients/python/src python3 -m unittest discover -s clients/python/src
 - File-based credentials (`CONCERT_ADMIN_TOKEN_FILE`) enforce mode `0600` or stricter on POSIX systems.
 - TLS verification is always enabled; plain `http://` is restricted to loopback hosts unless explicitly opted in.
 
-## License
+## Author & License
+
+Authored and published by **YAH SOFTWARE LLC** (created by Andrei Merlescu).
 
 Apache License 2.0 — see [LICENSE](LICENSE).

@@ -601,6 +601,7 @@ func (p *portal) apiOverview(c *gin.Context) {
 		"cleared_total":                     stats.cleared.Load(),
 		"token_rejected_total":              stats.tokenRejected.Load(),
 		"upstream_body_idle_timeouts_total": stats.upstreamBodyIdleTimeouts.Load(),
+		"request_body_too_large_total":      stats.bodyTooLarge.Load(),
 		"lease_ceiling":                     wr.LeaseCeiling(),
 		"asset_cap":                         g.assets.global.Cap(),
 		"asset_in_flight":                   g.assets.global.Len(),

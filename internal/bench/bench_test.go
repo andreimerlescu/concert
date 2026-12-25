@@ -409,3 +409,13 @@ func TestFetchStreamsAndChecksLength(t *testing.T) {
 		t.Fatalf("counted %d bytes", rec.samples[0].bytes)
 	}
 }
+
+func TestCLI_Version(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := CLI([]string{"-version"}, &out, &errOut); err != nil {
+		t.Fatalf("CLI(-version): %v", err)
+	}
+	if !strings.HasPrefix(out.String(), "bench-concert ") {
+		t.Fatalf("version output = %q, want prefix 'bench-concert '", out.String())
+	}
+}
