@@ -1,6 +1,6 @@
 # Concert Suite Distribution Channels & Release Automation
 
-Concert publishes all **8 binaries** (`concert`, `wpconcert`, `econcert`, `concert-kv`, `concert-cache`, `concert-watchdog`, `concert-client`, `bench-concert`) plus **3 Linux FIPS 140-3 builds** (`concert-fips`, `wpconcert-fips`, `econcert-fips`) automatically through GitHub Actions when changes are merged into `master`.
+Concert publishes all **8 binaries** (`concert`, `wpconcert`, `econcert`, `concert-kv`, `concert-cache`, `concert-watchdog`, `concert-client`, `bench-concert`) plus **3 Linux FIPS 140-3 builds** (`concert-fips`, `wpconcert-fips`, `econcert-fips`) through **manual-only** (`workflow_dispatch`) GitHub Actions workflows — neither pipeline auto-runs on push or pull request.
 
 ---
 
@@ -143,17 +143,22 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 
 ---
 
-## 2. How Merge-to-Master Release Automation Works
+## 2. How Manual Dispatch CI & Release Pipelines Work
 
-Two workflows live under `.github/workflows/`:
+Two **manual-only** (`workflow_dispatch`) workflows live under `.github/workflows/`. Neither workflow triggers automatically on `push` or `pull_request`. Both present the same dispatch form:
 
-1. **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml):** Runs on every PR and push to `master` — 3-matrix `go vet`/`go test`/`-race`, `govulncheck`, `scripts/secret-scan.sh`, `scripts/check-selinux-sync.sh`, Linux+Darwin+FIPS `make dist`, Homebrew formula rendering + `ruby -c`, `nfpm` + clean-room Debian 12 / Ubuntu 24.04 / Rocky 9 install/upgrade/purge tests, `helm lint --strict` + schema negative checks, and Docker build smoke tests for all 8 Dockerfiles.
-2. **[`.github/workflows/release.yml`](../.github/workflows/release.yml):** Runs on every push/merge to `master` (and `workflow_dispatch`):
-   - Reads `VERSION` (e.g. `v1.0.0`).
-   - **If tag `vX.Y.Z` does not exist yet:** Runs the full verification gate, creates annotated tag `vX.Y.Z`, publishes GitHub Release tarballs + 8 SBOMs + SLSA provenance + Cosign signature, then fans out to GHCR multi-arch + FIPS images, OCI Helm chart, `andreimerlescu/homebrew-tap` formula commit, `.deb`/`.rpm` + `concert-selinux` packages, and GPG-signed APT/DNF GitHub Pages deployment.
-   - **If tag `vX.Y.Z` already exists:** Skips release publishing and updates rolling `edge` / `sha-<short>` GHCR container tags after passing the verification gate.
+- **Use workflow from** (GitHub built-in branch/tag picker) + **`ref`** (optional text input for any branch name, tag, or short/full commit SHA; blank uses the branch selected above).
+- **`os`** dropdown: `all`, `linux`, `darwin`.
+- **`distro`** dropdown: `all`, `debian`, `ubuntu`, `rocky`, `docker`, `homebrew`.
+- **`arch`** dropdown: `all`, `amd64`, `arm64` (executes on native Linux `ubuntu-latest` for `amd64` and `ubuntu-24.04-arm` for `arm64`; `darwin` binaries cross-compile on Linux).
 
-To cut a new release, bump `VERSION` in your PR and merge to `master`.
+1. **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml):** Manual verification pipeline — resolves `ref` to an immutable 40-character commit SHA, validates `(os, distro, arch)` compatibility, and runs 3-matrix `go vet`/`go test`/`-race`, `govulncheck`, `scripts/secret-scan.sh`, `scripts/check-selinux-sync.sh`, filtered `make dist` + SBOMs, Homebrew formula rendering + `ruby -c` (when `os=all` and `arch=all`), `nfpm` + clean-room Debian 12 / Ubuntu 24.04 / Rocky 9 install/upgrade/purge tests, `helm lint --strict` + schema negative checks, and native `linux/amd64` / `linux/arm64` Docker build smoke tests for all 8 Dockerfiles.
+2. **[`.github/workflows/release.yml`](../.github/workflows/release.yml):** Manual release & distribution pipeline (adds the `force_release` boolean toggle):
+   - Resolves `ref`, checks out that exact commit, and reads `VERSION` (e.g. `v1.0.0`).
+   - **If tag `vX.Y.Z` does not exist yet (or `force_release=true`):** Runs the full verification gate on the selected Linux `amd64`/`arm64` runner(s), creates annotated tag `vX.Y.Z` at the resolved commit, publishes GitHub Release tarballs + 8 SBOMs + SLSA provenance + Cosign signature, then fans out to the channels matching the selected `os`/`distro`/`arch` (GHCR containers, OCI Helm chart, `andreimerlescu/homebrew-tap` when `os=all` and `arch=all`, `.deb`/`.rpm` + `concert-selinux` packages, and GPG-signed APT/DNF GitHub Pages deployment).
+   - **If tag `vX.Y.Z` already exists and `force_release=false`:** Skips release publishing and updates rolling `edge` / `sha-<short>` GHCR container tags (when `os != darwin` and `distro` is `all` or `docker`) after passing the verification gate.
+
+To cut an official signed release, bump `VERSION` on `master`, then manually dispatch **`Release & Distribute`** from `master` (so GitHub's OIDC certificate identity matches `...@refs/heads/master`) with `os=all`, `distro=all`, `arch=all`.
 
 ---
 

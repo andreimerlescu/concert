@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Build all Concert .deb and .rpm packages using nfpm with reproducible timestamps.
+# Build Concert .deb and/or .rpm packages using nfpm with reproducible timestamps.
 # Expects prebuilt Linux binaries in bin/ (from `make build build-fips`).
-# Optional: CONCERT_SELINUX_PP=/path/to/concert.pp to also build concert-selinux noarch RPM.
+# Optional environment variables:
+#   PKG_ARCHES         Space-separated target arches (default: "amd64 arm64")
+#   PKG_FORMATS        Space-separated package formats (default: "deb rpm")
+#   CONCERT_SELINUX_PP Path to compiled concert.pp to also build concert-selinux noarch RPM.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -17,10 +20,44 @@ export CONCERT_PKG_VERSION="${RAW_VERSION#v}"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}"
 
 OUT_DIR="${OUT_DIR:-dist/packages}"
+PKG_ARCHES="${PKG_ARCHES:-amd64 arm64}"
+PKG_FORMATS="${PKG_FORMATS:-deb rpm}"
 mkdir -p "$OUT_DIR"
+
+read -r -a ARCH_LIST <<< "$PKG_ARCHES"
+read -r -a FORMAT_LIST <<< "$PKG_FORMATS"
+
+for arch in "${ARCH_LIST[@]}"; do
+    case "$arch" in
+        amd64|arm64) ;;
+        *)
+            echo "ERROR: unsupported arch '$arch' in PKG_ARCHES (expected amd64 and/or arm64)" >&2
+            exit 1
+            ;;
+    esac
+done
+
+has_rpm=false
+for fmt in "${FORMAT_LIST[@]}"; do
+    case "$fmt" in
+        deb) ;;
+        rpm) has_rpm=true ;;
+        *)
+            echo "ERROR: unsupported format '$fmt' in PKG_FORMATS (expected deb and/or rpm)" >&2
+            exit 1
+            ;;
+    esac
+done
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
+
+package_target() {
+    local cfg="$1"
+    for fmt in "${FORMAT_LIST[@]}"; do
+        nfpm package --config "$cfg" --packager "$fmt" --target "$OUT_DIR/"
+    done
+}
 
 render_service_scripts() {
     local name="$1"
@@ -48,9 +85,8 @@ render_service_scripts() {
     export PKG_POSTRM="$d/postrm.sh"
 }
 
-echo "==> Building concert-common (deb + rpm, arch=all/noarch)"
-nfpm package --config packaging/nfpm/concert-common.yaml --packager deb --target "$OUT_DIR/"
-nfpm package --config packaging/nfpm/concert-common.yaml --packager rpm --target "$OUT_DIR/"
+echo "==> Building concert-common (${PKG_FORMATS}, arch=all/noarch)"
+package_target packaging/nfpm/concert-common.yaml
 
 build_frontdoor() {
     local base="$1"
@@ -62,19 +98,17 @@ build_frontdoor() {
     printf "Concert FIPS 140-3 build (%s %s, GOFIPS140=v1.0.0)\n" "$base" "$RAW_VERSION" > "$marker"
     export FIPS_MARKER_FILE="$marker"
 
-    for arch in amd64 arm64; do
+    for arch in "${ARCH_LIST[@]}"; do
         export PKG_NAME="$base"
         export BASE_NAME="$base"
         export PKG_ARCH="$arch"
         export PKG_DESCRIPTION="$desc"
 
-        echo "==> Building ${base} (${arch}, deb + rpm)"
-        nfpm package --config packaging/nfpm/frontdoor.yaml.tmpl --packager deb --target "$OUT_DIR/"
-        nfpm package --config packaging/nfpm/frontdoor.yaml.tmpl --packager rpm --target "$OUT_DIR/"
+        echo "==> Building ${base} (${arch}, ${PKG_FORMATS})"
+        package_target packaging/nfpm/frontdoor.yaml.tmpl
 
-        echo "==> Building ${base}-fips (${arch}, deb + rpm)"
-        nfpm package --config packaging/nfpm/frontdoor-fips.yaml.tmpl --packager deb --target "$OUT_DIR/"
-        nfpm package --config packaging/nfpm/frontdoor-fips.yaml.tmpl --packager rpm --target "$OUT_DIR/"
+        echo "==> Building ${base}-fips (${arch}, ${PKG_FORMATS})"
+        package_target packaging/nfpm/frontdoor-fips.yaml.tmpl
     done
 }
 
@@ -82,37 +116,44 @@ build_frontdoor "concert" "Concert Core Edition FIFO waiting-room reverse proxy 
 build_frontdoor "wpconcert" "Concert WordPress and PHP-FPM FastCGI multi-host front-door server."
 build_frontdoor "econcert" "Concert Enterprise active-active mesh, RBAC/MFA, and x402 Fast-Lane front-door server."
 
-for arch in amd64 arm64; do
+for arch in "${ARCH_LIST[@]}"; do
     export PKG_ARCH="$arch"
 
-    echo "==> Building concert-kv (${arch}, deb + rpm)"
+    echo "==> Building concert-kv (${arch}, ${PKG_FORMATS})"
     render_service_scripts "concert-kv" "concert-kv.service" "/usr/lib/tmpfiles.d/concert-kv.conf" "/var/lib/concert-kv" "concert-kv"
-    nfpm package --config packaging/nfpm/concert-kv.yaml --packager deb --target "$OUT_DIR/"
-    nfpm package --config packaging/nfpm/concert-kv.yaml --packager rpm --target "$OUT_DIR/"
+    package_target packaging/nfpm/concert-kv.yaml
 
-    echo "==> Building concert-cache (${arch}, deb + rpm)"
+    echo "==> Building concert-cache (${arch}, ${PKG_FORMATS})"
     render_service_scripts "concert-cache" "concert-cache.service" "/usr/lib/tmpfiles.d/concert-cache.conf" "" ""
-    nfpm package --config packaging/nfpm/concert-cache.yaml --packager deb --target "$OUT_DIR/"
-    nfpm package --config packaging/nfpm/concert-cache.yaml --packager rpm --target "$OUT_DIR/"
+    package_target packaging/nfpm/concert-cache.yaml
 
-    echo "==> Building concert-watchdog (${arch}, deb + rpm)"
+    echo "==> Building concert-watchdog (${arch}, ${PKG_FORMATS})"
     render_service_scripts "concert-watchdog" "concert-watchdog.service" "" "" ""
-    nfpm package --config packaging/nfpm/concert-watchdog.yaml --packager deb --target "$OUT_DIR/"
-    nfpm package --config packaging/nfpm/concert-watchdog.yaml --packager rpm --target "$OUT_DIR/"
+    package_target packaging/nfpm/concert-watchdog.yaml
 
-    echo "==> Building concert-tools (${arch}, deb + rpm)"
-    nfpm package --config packaging/nfpm/concert-tools.yaml --packager deb --target "$OUT_DIR/"
-    nfpm package --config packaging/nfpm/concert-tools.yaml --packager rpm --target "$OUT_DIR/"
+    echo "==> Building concert-tools (${arch}, ${PKG_FORMATS})"
+    package_target packaging/nfpm/concert-tools.yaml
 done
 
-if [[ -n "${CONCERT_SELINUX_PP:-}" && -f "${CONCERT_SELINUX_PP}" ]]; then
-    echo "==> Building concert-selinux (noarch rpm)"
-    export CONCERT_SELINUX_PP
-    nfpm package --config packaging/nfpm/concert-selinux.yaml --packager rpm --target "$OUT_DIR/"
-else
-    echo "INFO: CONCERT_SELINUX_PP not set; skipping concert-selinux noarch RPM"
+if [[ "$has_rpm" == "true" ]]; then
+    if [[ -n "${CONCERT_SELINUX_PP:-}" && -f "${CONCERT_SELINUX_PP}" ]]; then
+        echo "==> Building concert-selinux (noarch rpm)"
+        export CONCERT_SELINUX_PP
+        nfpm package --config packaging/nfpm/concert-selinux.yaml --packager rpm --target "$OUT_DIR/"
+    else
+        echo "INFO: CONCERT_SELINUX_PP not set; skipping concert-selinux noarch RPM"
+    fi
 fi
 
-(cd "$OUT_DIR" && shasum -a 256 *.deb *.rpm > PACKAGES-SHA256SUMS.txt)
+(
+    cd "$OUT_DIR"
+    shopt -s nullglob
+    pkg_files=(*.deb *.rpm)
+    if [[ ${#pkg_files[@]} -eq 0 ]]; then
+        echo "ERROR: no package files generated in $OUT_DIR" >&2
+        exit 1
+    fi
+    shasum -a 256 "${pkg_files[@]}" > PACKAGES-SHA256SUMS.txt
+)
 echo "==> Built packages in $OUT_DIR:"
 ls -lh "$OUT_DIR"

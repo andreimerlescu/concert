@@ -346,7 +346,7 @@ When `-max-queue` is exceeded:
 
 ## 5. Package Distribution, Signing & Support Policy
 
-Concert distributes signed binaries, containers, Helm charts, and native OS packages automatically on merge to `master` via `.github/workflows/release.yml`. Full installation, Cosign/GPG verification, and key-rotation procedures are documented in [`docs/DISTRIBUTION.md`](DISTRIBUTION.md).
+Concert distributes signed binaries, containers, Helm charts, and native OS packages via manual `workflow_dispatch` runs of `.github/workflows/release.yml`. Full installation, Cosign/GPG verification, and key-rotation procedures are documented in [`docs/DISTRIBUTION.md`](DISTRIBUTION.md).
 
 - **Immutability & Retention:** Semver GitHub Releases (`vX.Y.Z`), GHCR image digests, and OCI Helm chart versions are immutable. The GitHub Pages APT and DNF repositories retain the latest 10 published releases in the live pool; older `.deb`/`.rpm` packages remain archived on GitHub Releases.
 - **FIPS 140-3 Integrity:** Standard and `-fips` (`GOFIPS140=v1.0.0`) container tags and OS packages are strictly separated (`concert-fips` conflicts/replaces `concert`) so automated fleet upgrades never silently downgrade a FIPS host to a non-FIPS build.

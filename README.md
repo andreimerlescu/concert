@@ -77,7 +77,7 @@ Every binary in the Concert Suite is **100% open-source under Apache-2.0** (zero
 
 ## Install
 
-Concert is distributed across five signed channels (automated on merge to `master` — see [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) for full Cosign, SLSA, and GPG verification instructions):
+Concert is distributed across five signed channels (manually dispatched via GitHub Actions — see [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) for full Cosign, SLSA, and GPG verification instructions):
 
 - **Homebrew (macOS & Linuxbrew):**
   ```sh

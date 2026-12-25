@@ -1,28 +1,304 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [master]
-  push:
-    branches: [master]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag, or commit SHA to run against (leave blank for the branch selected above)"
+        type: string
+        required: false
+        default: ""
+      os:
+        description: "Target OS"
+        type: choice
+        required: true
+        default: "all"
+        options:
+          - all
+          - linux
+          - darwin
+      distro:
+        description: "Target distro / distribution channel"
+        type: choice
+        required: true
+        default: "all"
+        options:
+          - all
+          - debian
+          - ubuntu
+          - rocky
+          - docker
+          - homebrew
+      arch:
+        description: "Target architecture"
+        type: choice
+        required: true
+        default: "all"
+        options:
+          - all
+          - amd64
+          - arm64
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ inputs.ref || github.ref }}-${{ inputs.os }}-${{ inputs.distro }}-${{ inputs.arch }}
   cancel-in-progress: true
 
 env:
   GOTOOLCHAIN: auto
 
 jobs:
-  go-verify:
-    name: Go Verify, Race, Vulncheck & Policy Checks
-    runs-on: ubuntu-latest
+  plan:
+    name: Resolve Ref & Target Matrix
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    outputs:
+      checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
+      resolved_label: ${{ steps.resolve.outputs.resolved_label }}
+      target_oses: ${{ steps.resolve.outputs.target_oses }}
+      target_arches: ${{ steps.resolve.outputs.target_arches }}
+      primary_runner: ${{ steps.resolve.outputs.primary_runner }}
+      primary_arch: ${{ steps.resolve.outputs.primary_arch }}
+      runner_matrix: ${{ steps.resolve.outputs.runner_matrix }}
+      docker_matrix: ${{ steps.resolve.outputs.docker_matrix }}
+      pkg_formats: ${{ steps.resolve.outputs.pkg_formats }}
+      deb_images: ${{ steps.resolve.outputs.deb_images }}
+      run_build_dist: ${{ steps.resolve.outputs.run_build_dist }}
+      run_homebrew: ${{ steps.resolve.outputs.run_homebrew }}
+      run_packages: ${{ steps.resolve.outputs.run_packages }}
+      run_deb_smoke: ${{ steps.resolve.outputs.run_deb_smoke }}
+      run_rpm_smoke: ${{ steps.resolve.outputs.run_rpm_smoke }}
+      run_helm: ${{ steps.resolve.outputs.run_helm }}
+      run_docker: ${{ steps.resolve.outputs.run_docker }}
     steps:
-      - name: Checkout
+      - name: Checkout workflow ref
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate inputs, resolve branch/commit & build target matrix
+        id: resolve
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+          TARGET_OS: ${{ inputs.os }}
+          TARGET_DISTRO: ${{ inputs.distro }}
+          TARGET_ARCH: ${{ inputs.arch }}
+        run: |
+          set -euo pipefail
+
+          # Trim surrounding whitespace without shell word-splitting.
+          TARGET_REF="${TARGET_REF#"${TARGET_REF%%[![:space:]]*}"}"
+          TARGET_REF="${TARGET_REF%"${TARGET_REF##*[![:space:]]}"}"
+
+          if [[ -n "$TARGET_REF" ]]; then
+            if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ || "$TARGET_REF" == -* || "$TARGET_REF" == *".."* ]]; then
+              echo "ERROR: invalid branch, tag, or commit ref: '$TARGET_REF'" >&2
+              exit 1
+            fi
+          fi
+
+          # Validate (os, distro, arch) compatibility early.
+          if [[ "$TARGET_OS" == "darwin" ]]; then
+            case "$TARGET_DISTRO" in
+              debian|ubuntu|rocky|docker)
+                echo "ERROR: distro '${TARGET_DISTRO}' is Linux-only and incompatible with os='darwin'." >&2
+                exit 1
+                ;;
+            esac
+          fi
+
+          if [[ "$TARGET_DISTRO" == "homebrew" && ( "$TARGET_OS" != "all" || "$TARGET_ARCH" != "all" ) ]]; then
+            echo "ERROR: distro='homebrew' requires os='all' and arch='all' because Homebrew formulae pin darwin+linux amd64+arm64 checksums." >&2
+            exit 1
+          fi
+
+          # Resolve target ref (blank -> selected workflow branch HEAD).
+          if [[ -z "$TARGET_REF" ]]; then
+            resolved_sha="$(git rev-parse HEAD)"
+            resolved_label="${GITHUB_REF_NAME:-$GITHUB_REF}"
+          else
+            git fetch --tags --prune origin '+refs/heads/*:refs/remotes/origin/*'
+            branch_name="${TARGET_REF#refs/heads/}"
+            tag_name="${TARGET_REF#refs/tags/}"
+            resolved_sha=""
+            if sha="$(git rev-parse --verify "refs/remotes/origin/${branch_name}^{commit}" 2>/dev/null)"; then
+              resolved_sha="$sha"
+            elif sha="$(git rev-parse --verify "refs/tags/${tag_name}^{commit}" 2>/dev/null)"; then
+              resolved_sha="$sha"
+            elif sha="$(git rev-parse --verify "${TARGET_REF}^{commit}" 2>/dev/null)"; then
+              resolved_sha="$sha"
+            elif git fetch --no-tags origin -- "${TARGET_REF}" 2>/dev/null && sha="$(git rev-parse --verify "FETCH_HEAD^{commit}" 2>/dev/null)"; then
+              resolved_sha="$sha"
+            fi
+            if [[ -z "$resolved_sha" || ! "$resolved_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "ERROR: could not resolve ref '${TARGET_REF}' to a commit in this repository." >&2
+              exit 1
+            fi
+            resolved_label="$TARGET_REF"
+          fi
+
+          # Compute target OS list.
+          case "$TARGET_OS" in
+            darwin) target_oses="darwin" ;;
+            linux)  target_oses="linux" ;;
+            all)
+              case "$TARGET_DISTRO" in
+                debian|ubuntu|rocky|docker) target_oses="linux" ;;
+                *) target_oses="linux darwin" ;;
+              esac
+              ;;
+          esac
+
+          # Compute Linux runner matrix (amd64 on ubuntu-latest, arm64 on ubuntu-24.04-arm).
+          case "$TARGET_ARCH" in
+            amd64)
+              target_arches="amd64"
+              primary_runner="ubuntu-latest"
+              primary_arch="amd64"
+              runner_matrix='[{"arch":"amd64","runner":"ubuntu-latest","rpm_arch":"x86_64"}]'
+              ;;
+            arm64)
+              target_arches="arm64"
+              primary_runner="ubuntu-24.04-arm"
+              primary_arch="arm64"
+              runner_matrix='[{"arch":"arm64","runner":"ubuntu-24.04-arm","rpm_arch":"aarch64"}]'
+              ;;
+            all)
+              target_arches="amd64 arm64"
+              primary_runner="ubuntu-latest"
+              primary_arch="amd64"
+              runner_matrix='[{"arch":"amd64","runner":"ubuntu-latest","rpm_arch":"x86_64"},{"arch":"arm64","runner":"ubuntu-24.04-arm","rpm_arch":"aarch64"}]'
+              ;;
+          esac
+
+          run_build_dist="false"
+          if [[ "$TARGET_DISTRO" == "all" || "$TARGET_DISTRO" == "homebrew" || "$TARGET_OS" == "darwin" ]]; then
+            run_build_dist="true"
+          fi
+
+          run_homebrew="false"
+          if [[ "$TARGET_OS" == "all" && "$TARGET_ARCH" == "all" && ( "$TARGET_DISTRO" == "all" || "$TARGET_DISTRO" == "homebrew" ) ]]; then
+            run_homebrew="true"
+          fi
+
+          run_packages="false"
+          pkg_formats=""
+          deb_images=""
+          run_deb_smoke="false"
+          run_rpm_smoke="false"
+          if [[ "$TARGET_OS" != "darwin" ]]; then
+            case "$TARGET_DISTRO" in
+              all)
+                run_packages="true"
+                pkg_formats="deb rpm"
+                deb_images="debian:12 ubuntu:24.04"
+                run_deb_smoke="true"
+                run_rpm_smoke="true"
+                ;;
+              debian)
+                run_packages="true"
+                pkg_formats="deb"
+                deb_images="debian:12"
+                run_deb_smoke="true"
+                ;;
+              ubuntu)
+                run_packages="true"
+                pkg_formats="deb"
+                deb_images="ubuntu:24.04"
+                run_deb_smoke="true"
+                ;;
+              rocky)
+                run_packages="true"
+                pkg_formats="rpm"
+                run_rpm_smoke="true"
+                ;;
+            esac
+          fi
+
+          run_helm="false"
+          run_docker="false"
+          if [[ "$TARGET_OS" != "darwin" && ( "$TARGET_DISTRO" == "all" || "$TARGET_DISTRO" == "docker" ) ]]; then
+            run_helm="true"
+            run_docker="true"
+          fi
+
+          docker_matrix="$(RUNNER_MATRIX="$runner_matrix" RUN_DOCKER="$run_docker" python3 - <<'PY'
+          import json, os
+
+          images = [
+              ("concert", "Dockerfile"),
+              ("wpconcert", "Dockerfile.wpconcert"),
+              ("econcert", "Dockerfile.econcert"),
+              ("concert-kv", "Dockerfile.kv"),
+              ("concert-cache", "Dockerfile.cache"),
+              ("concert-watchdog", "Dockerfile.watchdog"),
+              ("concert-client", "Dockerfile.client"),
+              ("bench-concert", "Dockerfile.bench"),
+          ]
+          runners = json.loads(os.environ["RUNNER_MATRIX"])
+          if os.environ["RUN_DOCKER"] != "true":
+              print(json.dumps([{"name": "concert", "file": "Dockerfile", "arch": runners[0]["arch"], "runner": runners[0]["runner"]}]))
+          else:
+              entries = [
+                  {"name": name, "file": df, "arch": r["arch"], "runner": r["runner"]}
+                  for r in runners
+                  for name, df in images
+              ]
+              print(json.dumps(entries))
+          PY
+          )"
+
+          {
+            echo "checkout_ref=$resolved_sha"
+            echo "resolved_label=$resolved_label"
+            echo "target_oses=$target_oses"
+            echo "target_arches=$target_arches"
+            echo "primary_runner=$primary_runner"
+            echo "primary_arch=$primary_arch"
+            echo "runner_matrix=$runner_matrix"
+            echo "docker_matrix=$docker_matrix"
+            echo "pkg_formats=$pkg_formats"
+            echo "deb_images=$deb_images"
+            echo "run_build_dist=$run_build_dist"
+            echo "run_homebrew=$run_homebrew"
+            echo "run_packages=$run_packages"
+            echo "run_deb_smoke=$run_deb_smoke"
+            echo "run_rpm_smoke=$run_rpm_smoke"
+            echo "run_helm=$run_helm"
+            echo "run_docker=$run_docker"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Manual CI Dispatch Plan"
+            echo ""
+            echo "| Setting | Value |"
+            echo "|---|---|"
+            echo "| Requested Ref | \`${resolved_label}\` |"
+            echo "| Resolved Commit | \`${resolved_sha}\` |"
+            echo "| Target OS | \`${TARGET_OS}\` (\`${target_oses}\`) |"
+            echo "| Target Distro | \`${TARGET_DISTRO}\` |"
+            echo "| Target Arch | \`${TARGET_ARCH}\` (\`${target_arches}\`) |"
+            echo "| Build Dist & SBOMs | \`${run_build_dist}\` |"
+            echo "| Homebrew Check | \`${run_homebrew}\` |"
+            echo "| OS Packages Smoke | \`${run_packages}\` (\`${pkg_formats:-none}\`) |"
+            echo "| Helm Verify | \`${run_helm}\` |"
+            echo "| Docker Smoke | \`${run_docker}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  go-verify:
+    name: Go Verify, Race, Vulncheck & Policy Checks (linux/${{ matrix.arch }})
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.runner_matrix) }}
+    steps:
+      - name: Checkout resolved commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.checkout_ref }}
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -69,11 +345,15 @@ jobs:
           make vulncheck
 
   build-and-homebrew:
-    name: Build Matrix, SBOMs & Homebrew Formulae
-    runs-on: ubuntu-latest
+    name: Build Artifacts, SBOMs & Homebrew (${{ inputs.os }} / ${{ inputs.arch }})
+    needs: plan
+    if: needs.plan.outputs.run_build_dist == 'true'
+    runs-on: ${{ needs.plan.outputs.primary_runner }}
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.checkout_ref }}
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -81,21 +361,28 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Build Linux + Darwin + FIPS artifacts & 8 SBOMs
+      - name: Build target artifacts & 8 SBOMs
+        env:
+          TARGET_OSES: ${{ needs.plan.outputs.target_oses }}
+          TARGET_ARCHES: ${{ needs.plan.outputs.target_arches }}
         run: |
-          make dist
+          make dist TARGET_OSES="$TARGET_OSES" TARGET_ARCHES="$TARGET_ARCHES"
           (cd dist && sha256sum -c SHA256SUMS.txt)
 
-      - name: Verify -version on all 8 native Linux amd64 binaries
+      - name: Verify -version on all 8 native Linux binaries
+        if: contains(needs.plan.outputs.target_oses, 'linux')
+        env:
+          NATIVE_ARCH: ${{ needs.plan.outputs.primary_arch }}
         run: |
           ver="$(cat VERSION | tr -d '[:space:]')"
           for bin in concert wpconcert econcert concert-kv concert-cache concert-watchdog concert-client bench-concert; do
-            out="$("bin/${bin}-linux-amd64" -version)"
-            echo "$bin -> $out"
+            out="$("bin/${bin}-linux-${NATIVE_ARCH}" -version)"
+            echo "$bin (linux/${NATIVE_ARCH}) -> $out"
             grep -Fq "$ver" <<< "$out"
           done
 
       - name: Test Homebrew formula renderer & Ruby syntax
+        if: needs.plan.outputs.run_homebrew == 'true'
         run: |
           python3 -m unittest scripts/test_render_homebrew.py
           ver="$(cat VERSION | tr -d '[:space:]')"
@@ -108,11 +395,19 @@ jobs:
           done
 
   packages-smoke:
-    name: Build .deb / .rpm + SELinux & Clean-Room Install Tests
-    runs-on: ubuntu-latest
+    name: Build & Clean-Room Test OS Packages (${{ inputs.distro }} / linux/${{ matrix.arch }})
+    needs: plan
+    if: needs.plan.outputs.run_packages == 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.runner_matrix) }}
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.checkout_ref }}
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -120,10 +415,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Build Linux & FIPS binaries
-        run: make build build-fips
+      - name: Build Linux & FIPS binaries (${{ matrix.arch }})
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: make build build-fips TARGET_OSES="linux" TARGET_ARCHES="$TARGET_ARCH"
 
       - name: Compile SELinux module (concert.pp) in Rocky Linux 9
+        if: needs.plan.outputs.run_rpm_smoke == 'true'
         run: |
           mkdir -p /tmp/selinux-build
           cp packaging/selinux/concert.* /tmp/selinux-build/
@@ -133,34 +431,46 @@ jobs:
             ls -la concert.pp
           '
 
-      - name: Install nfpm & build all .deb and .rpm packages
+      - name: Install nfpm & build target OS packages
+        env:
+          PKG_ARCHES: ${{ matrix.arch }}
+          PKG_FORMATS: ${{ needs.plan.outputs.pkg_formats }}
+          RUN_RPM_SMOKE: ${{ needs.plan.outputs.run_rpm_smoke }}
         run: |
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
-          CONCERT_SELINUX_PP=/tmp/selinux-build/concert.pp bash scripts/build-packages.sh
+          selinux_pp=""
+          if [[ "$RUN_RPM_SMOKE" == "true" ]]; then
+            selinux_pp="/tmp/selinux-build/concert.pp"
+          fi
+          CONCERT_SELINUX_PP="$selinux_pp" bash scripts/build-packages.sh
 
-      - name: Clean-room Debian 12 & Ubuntu 24.04 .deb install/upgrade/coexistence test
+      - name: Clean-room Debian / Ubuntu .deb install/upgrade/coexistence test
+        if: needs.plan.outputs.run_deb_smoke == 'true'
+        env:
+          DEB_IMAGES: ${{ needs.plan.outputs.deb_images }}
+          PKG_ARCH: ${{ matrix.arch }}
         run: |
-          for img in debian:12 ubuntu:24.04; do
-            echo "==> Testing .deb lifecycle on $img"
-            docker run --rm -v "$PWD/dist/packages:/pkgs:ro" "$img" bash -euo pipefail -c '
+          for img in $DEB_IMAGES; do
+            echo "==> Testing .deb lifecycle on $img (${PKG_ARCH})"
+            docker run --rm -e PKG_ARCH="$PKG_ARCH" -v "$PWD/dist/packages:/pkgs:ro" "$img" bash -euo pipefail -c '
               export DEBIAN_FRONTEND=noninteractive
               dpkg -i \
                 /pkgs/concert-common_*_all.deb \
-                /pkgs/concert_*_amd64.deb \
-                /pkgs/wpconcert_*_amd64.deb \
-                /pkgs/econcert_*_amd64.deb \
-                /pkgs/concert-kv_*_amd64.deb \
-                /pkgs/concert-cache_*_amd64.deb \
-                /pkgs/concert-watchdog_*_amd64.deb \
-                /pkgs/concert-tools_*_amd64.deb
+                /pkgs/concert_*_${PKG_ARCH}.deb \
+                /pkgs/wpconcert_*_${PKG_ARCH}.deb \
+                /pkgs/econcert_*_${PKG_ARCH}.deb \
+                /pkgs/concert-kv_*_${PKG_ARCH}.deb \
+                /pkgs/concert-cache_*_${PKG_ARCH}.deb \
+                /pkgs/concert-watchdog_*_${PKG_ARCH}.deb \
+                /pkgs/concert-tools_*_${PKG_ARCH}.deb
               for b in concert wpconcert econcert concert-kv concert-cache concert-watchdog concert-client bench-concert; do
                 "/usr/bin/$b" -version
               done
               echo "# operator-sentinel" >> /etc/concert/concert.env
-              dpkg -i --force-confold /pkgs/concert_*_amd64.deb
+              dpkg -i --force-confold /pkgs/concert_*_${PKG_ARCH}.deb
               grep -q "operator-sentinel" /etc/concert/concert.env
               dpkg -r concert
-              dpkg -i /pkgs/concert-fips_*_amd64.deb
+              dpkg -i /pkgs/concert-fips_*_${PKG_ARCH}.deb
               test -f /usr/share/doc/concert-fips/FIPS-140-3.txt
               /usr/bin/concert -version
               dpkg -P concert-fips wpconcert econcert concert-kv concert-cache concert-watchdog concert-tools concert-common
@@ -169,32 +479,39 @@ jobs:
           done
 
       - name: Clean-room Rocky Linux 9 .rpm install/upgrade/coexistence test
+        if: needs.plan.outputs.run_rpm_smoke == 'true'
+        env:
+          RPM_ARCH: ${{ matrix.rpm_arch }}
         run: |
-          docker run --rm -v "$PWD/dist/packages:/pkgs:ro" rockylinux:9 bash -euo pipefail -c '
+          docker run --rm -e RPM_ARCH="$RPM_ARCH" -v "$PWD/dist/packages:/pkgs:ro" rockylinux:9 bash -euo pipefail -c '
             rpm -ivh \
               /pkgs/concert-common-*.noarch.rpm \
-              /pkgs/concert-[0-9]*.x86_64.rpm \
-              /pkgs/wpconcert-[0-9]*.x86_64.rpm \
-              /pkgs/econcert-[0-9]*.x86_64.rpm \
-              /pkgs/concert-kv-*.x86_64.rpm \
-              /pkgs/concert-cache-*.x86_64.rpm \
-              /pkgs/concert-watchdog-*.x86_64.rpm \
-              /pkgs/concert-tools-*.x86_64.rpm
+              /pkgs/concert-[0-9]*.${RPM_ARCH}.rpm \
+              /pkgs/wpconcert-[0-9]*.${RPM_ARCH}.rpm \
+              /pkgs/econcert-[0-9]*.${RPM_ARCH}.rpm \
+              /pkgs/concert-kv-*.${RPM_ARCH}.rpm \
+              /pkgs/concert-cache-*.${RPM_ARCH}.rpm \
+              /pkgs/concert-watchdog-*.${RPM_ARCH}.rpm \
+              /pkgs/concert-tools-*.${RPM_ARCH}.rpm
             for b in concert wpconcert econcert concert-kv concert-cache concert-watchdog concert-client bench-concert; do
               "/usr/bin/$b" -version
             done
             echo "# operator-sentinel" >> /etc/concert/concert.env
-            rpm -Uvh --replacepkgs /pkgs/concert-[0-9]*.x86_64.rpm
+            rpm -Uvh --replacepkgs /pkgs/concert-[0-9]*.${RPM_ARCH}.rpm
             grep -q "operator-sentinel" /etc/concert/concert.env
             rpm -qpl /pkgs/concert-selinux-*.noarch.rpm | grep -q "/usr/share/selinux/packages/concert.pp"
           '
 
   helm-verify:
     name: Helm Chart Lint, Schema & Template Checks
-    runs-on: ubuntu-latest
+    needs: plan
+    if: needs.plan.outputs.run_helm == 'true'
+    runs-on: ${{ needs.plan.outputs.primary_runner }}
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.checkout_ref }}
 
       - name: Setup Helm
         uses: azure/setup-helm@v4
@@ -227,31 +544,19 @@ jobs:
           echo "Schema rejection checks passed."
 
   docker-smoke:
-    name: Docker Build Smoke (All 8 Dockerfiles)
-    runs-on: ubuntu-latest
+    name: Docker Smoke (${{ matrix.name }} / linux/${{ matrix.arch }})
+    needs: plan
+    if: needs.plan.outputs.run_docker == 'true'
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: concert
-            file: Dockerfile
-          - name: wpconcert
-            file: Dockerfile.wpconcert
-          - name: econcert
-            file: Dockerfile.econcert
-          - name: concert-kv
-            file: Dockerfile.kv
-          - name: concert-cache
-            file: Dockerfile.cache
-          - name: concert-watchdog
-            file: Dockerfile.watchdog
-          - name: concert-client
-            file: Dockerfile.client
-          - name: bench-concert
-            file: Dockerfile.bench
+        include: ${{ fromJSON(needs.plan.outputs.docker_matrix) }}
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.checkout_ref }}
 
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -261,7 +566,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.file }}
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           push: false
           load: true
           tags: concert-ci/${{ matrix.name }}:smoke

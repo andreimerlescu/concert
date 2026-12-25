@@ -2,9 +2,12 @@ BINARY           := concert
 VERSION          := $(shell cat VERSION)
 BIN_DIR          := bin
 DIST_DIR         := dist
-PLATFORMS        := linux/amd64 linux/arm64
-DARWIN_PLATFORMS := darwin/amd64 darwin/arm64
-ALL_PLATFORMS    := $(PLATFORMS) $(DARWIN_PLATFORMS)
+TARGET_OSES      ?= linux darwin
+TARGET_ARCHES    ?= amd64 arm64
+PLATFORMS        := $(foreach a,$(TARGET_ARCHES),linux/$(a))
+DARWIN_PLATFORMS := $(foreach a,$(TARGET_ARCHES),darwin/$(a))
+ALL_PLATFORMS    := $(foreach o,$(TARGET_OSES),$(foreach a,$(TARGET_ARCHES),$(o)/$(a)))
+ALL_DEFINED_PLATFORMS := $(sort $(PLATFORMS) $(DARWIN_PLATFORMS) $(ALL_PLATFORMS))
 
 BINARIES      := concert wpconcert econcert bench-concert concert-client concert-kv concert-cache concert-watchdog
 FIPS_BINARIES := concert-fips wpconcert-fips econcert-fips
@@ -20,7 +23,7 @@ os   = $(word 1,$(subst /, ,$1))
 arch = $(word 2,$(subst /, ,$1))
 img  = $(if $(IMAGE_PREFIX),$(IMAGE_PREFIX)/$(1),$(1))
 
-.PHONY: all test test-race test-testnet lint clean bench build build-darwin build-all build-fips dist docker docker-buildx sbom vulncheck checksums secret-scan check-selinux-sync packages helm-lint $(ALL_PLATFORMS)
+.PHONY: all test test-race test-testnet lint clean bench build build-darwin build-all build-fips dist docker docker-buildx sbom vulncheck checksums secret-scan check-selinux-sync packages helm-lint $(ALL_DEFINED_PLATFORMS)
 
 all: lint clean test test-race bench summary build sbom checksums
 
@@ -89,24 +92,22 @@ build-all: $(ALL_PLATFORMS)
 # FIPS 140-3 validated Go cryptographic module builds (Go 1.24+, Linux only).
 build-fips:
 	@mkdir -p $(BIN_DIR)
-	CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=amd64 \
-		go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
-		-o $(BIN_DIR)/concert-fips-linux-amd64 ./cmd/concert
-	CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=arm64 \
-		go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
-		-o $(BIN_DIR)/concert-fips-linux-arm64 ./cmd/concert
-	CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=amd64 \
-		go build -tags wordpress $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
-		-o $(BIN_DIR)/wpconcert-fips-linux-amd64 ./cmd/wpconcert
-	CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=arm64 \
-		go build -tags wordpress $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
-		-o $(BIN_DIR)/wpconcert-fips-linux-arm64 ./cmd/wpconcert
-	CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=amd64 \
-		go build -tags "wordpress,enterprise" $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
-		-o $(BIN_DIR)/econcert-fips-linux-amd64 ./cmd/econcert
-	CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=arm64 \
-		go build -tags "wordpress,enterprise" $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
-		-o $(BIN_DIR)/econcert-fips-linux-arm64 ./cmd/econcert
+	@set -eu; if echo " $(TARGET_OSES) " | grep -q " linux "; then \
+		for arch in $(TARGET_ARCHES); do \
+			echo "==> Building Linux FIPS 140-3 binaries ($$arch)"; \
+			CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=$$arch \
+				go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
+				-o $(BIN_DIR)/concert-fips-linux-$$arch ./cmd/concert; \
+			CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=$$arch \
+				go build -tags wordpress $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
+				-o $(BIN_DIR)/wpconcert-fips-linux-$$arch ./cmd/wpconcert; \
+			CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=linux GOARCH=$$arch \
+				go build -tags "wordpress,enterprise" $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \
+				-o $(BIN_DIR)/econcert-fips-linux-$$arch ./cmd/econcert; \
+		done; \
+	else \
+		echo "==> Skipping Linux FIPS builds (TARGET_OSES=$(TARGET_OSES))"; \
+	fi
 
 checksums:
 	@cd $(BIN_DIR) && shasum -a 256 $$(ls -1 concert-* wpconcert-* econcert-* bench-concert-* | sort -u) > SHA256SUMS.txt
@@ -115,7 +116,7 @@ checksums:
 dist: build-all build-fips sbom
 	@rm -rf $(DIST_DIR)
 	@mkdir -p $(DIST_DIR)
-	@for name in $(BINARIES); do \
+	@set -eu; for name in $(BINARIES); do \
 		for plat in $(ALL_PLATFORMS); do \
 			os=$${plat%/*}; \
 			arch=$${plat#*/}; \
@@ -127,21 +128,23 @@ dist: build-all build-fips sbom
 			rm -rf $$stage; \
 		done; \
 	done
-	@for name in $(FIPS_BINARIES); do \
-		for arch in amd64 arm64; do \
-			stage=$$(mktemp -d); \
-			cp $(BIN_DIR)/$$name-linux-$$arch $$stage/$$name; \
-			chmod 0755 $$stage/$$name; \
-			cp LICENSE VERSION $$stage/; \
-			COPYFILE_DISABLE=1 tar -C $$stage -czf $(DIST_DIR)/$$name-$(VERSION)-linux-$$arch.tar.gz $$name LICENSE VERSION; \
-			rm -rf $$stage; \
+	@set -eu; if echo " $(TARGET_OSES) " | grep -q " linux "; then \
+		for name in $(FIPS_BINARIES); do \
+			for arch in $(TARGET_ARCHES); do \
+				stage=$$(mktemp -d); \
+				cp $(BIN_DIR)/$$name-linux-$$arch $$stage/$$name; \
+				chmod 0755 $$stage/$$name; \
+				cp LICENSE VERSION $$stage/; \
+				COPYFILE_DISABLE=1 tar -C $$stage -czf $(DIST_DIR)/$$name-$(VERSION)-linux-$$arch.tar.gz $$name LICENSE VERSION; \
+				rm -rf $$stage; \
+			done; \
 		done; \
-	done
-	@for name in $(BINARIES); do \
+	fi
+	@set -eu; for name in $(BINARIES); do \
 		cp $(BIN_DIR)/$$name-sbom.cdx.json $(DIST_DIR)/$$name-$(VERSION)-sbom.cdx.json; \
 	done
 	@cd $(DIST_DIR) && shasum -a 256 *.tar.gz *.cdx.json > SHA256SUMS.txt
-	@echo "Packaged Linux + Darwin $(VERSION) release artifacts in $(DIST_DIR)/"
+	@echo "Packaged $(TARGET_OSES) ($(TARGET_ARCHES)) $(VERSION) release artifacts in $(DIST_DIR)/"
 
 # Build local distroless container images for all 8 editions and companion binaries.
 docker:
@@ -190,7 +193,7 @@ docker-buildx:
 		-t $(call img,bench-concert):$(VERSION) -t $(call img,bench-concert):latest \
 		$(if $(filter true,$(DOCKER_PUSH)),--push,) .
 
-$(ALL_PLATFORMS):
+$(ALL_DEFINED_PLATFORMS):
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=0 GOOS=$(call os,$@) GOARCH=$(call arch,$@) \
 		go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" \

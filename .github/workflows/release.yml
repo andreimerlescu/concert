@@ -1,10 +1,43 @@
 name: Release & Distribute
 
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
     inputs:
+      ref:
+        description: "Branch, tag, or commit SHA to release from (leave blank for the branch selected above)"
+        type: string
+        required: false
+        default: ""
+      os:
+        description: "Target OS"
+        type: choice
+        required: true
+        default: "all"
+        options:
+          - all
+          - linux
+          - darwin
+      distro:
+        description: "Target distro / distribution channel"
+        type: choice
+        required: true
+        default: "all"
+        options:
+          - all
+          - debian
+          - ubuntu
+          - rocky
+          - docker
+          - homebrew
+      arch:
+        description: "Target architecture"
+        type: choice
+        required: true
+        default: "all"
+        options:
+          - all
+          - amd64
+          - arm64
       force_release:
         description: "Re-run distribution channels for the version currently in VERSION"
         type: boolean
@@ -15,7 +48,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-master
+  group: release-pipeline
   cancel-in-progress: false
 
 env:
@@ -25,26 +58,99 @@ env:
 
 jobs:
   detect-release:
-    name: Detect Release Version
-    runs-on: ubuntu-latest
+    name: Resolve Ref, Version & Release Channels
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     outputs:
+      checkout_ref: ${{ steps.ver.outputs.checkout_ref }}
+      resolved_label: ${{ steps.ver.outputs.resolved_label }}
       version: ${{ steps.ver.outputs.version }}
       chart_version: ${{ steps.ver.outputs.chart_version }}
       should_release: ${{ steps.ver.outputs.should_release }}
       is_prerelease: ${{ steps.ver.outputs.is_prerelease }}
       short_sha: ${{ steps.ver.outputs.short_sha }}
       source_date_epoch: ${{ steps.ver.outputs.source_date_epoch }}
+      primary_runner: ${{ steps.ver.outputs.primary_runner }}
+      runner_matrix: ${{ steps.ver.outputs.runner_matrix }}
+      target_oses: ${{ steps.ver.outputs.target_oses }}
+      target_arches: ${{ steps.ver.outputs.target_arches }}
+      docker_platforms: ${{ steps.ver.outputs.docker_platforms }}
+      pkg_formats: ${{ steps.ver.outputs.pkg_formats }}
+      run_edge_containers: ${{ steps.ver.outputs.run_edge_containers }}
+      run_ghcr: ${{ steps.ver.outputs.run_ghcr }}
+      run_helm: ${{ steps.ver.outputs.run_helm }}
+      run_homebrew: ${{ steps.ver.outputs.run_homebrew }}
+      run_os_packages: ${{ steps.ver.outputs.run_os_packages }}
+      run_selinux: ${{ steps.ver.outputs.run_selinux }}
     steps:
-      - name: Checkout
+      - name: Checkout workflow ref
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Inspect VERSION & remote tags
+      - name: Validate inputs, resolve ref & inspect VERSION
         id: ver
         env:
+          TARGET_REF: ${{ inputs.ref }}
+          TARGET_OS: ${{ inputs.os }}
+          TARGET_DISTRO: ${{ inputs.distro }}
+          TARGET_ARCH: ${{ inputs.arch }}
           FORCE_RELEASE: ${{ inputs.force_release }}
         run: |
+          set -euo pipefail
+
+          # Trim surrounding whitespace without shell word-splitting.
+          TARGET_REF="${TARGET_REF#"${TARGET_REF%%[![:space:]]*}"}"
+          TARGET_REF="${TARGET_REF%"${TARGET_REF##*[![:space:]]}"}"
+
+          if [[ -n "$TARGET_REF" ]]; then
+            if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ || "$TARGET_REF" == -* || "$TARGET_REF" == *".."* ]]; then
+              echo "ERROR: invalid branch, tag, or commit ref: '$TARGET_REF'" >&2
+              exit 1
+            fi
+          fi
+
+          # Validate (os, distro, arch) compatibility early.
+          if [[ "$TARGET_OS" == "darwin" ]]; then
+            case "$TARGET_DISTRO" in
+              debian|ubuntu|rocky|docker)
+                echo "ERROR: distro '${TARGET_DISTRO}' is Linux-only and incompatible with os='darwin'." >&2
+                exit 1
+                ;;
+            esac
+          fi
+
+          if [[ "$TARGET_DISTRO" == "homebrew" && ( "$TARGET_OS" != "all" || "$TARGET_ARCH" != "all" ) ]]; then
+            echo "ERROR: distro='homebrew' requires os='all' and arch='all' because Homebrew formulae pin darwin+linux amd64+arm64 checksums." >&2
+            exit 1
+          fi
+
+          # Resolve target ref (blank -> selected workflow branch HEAD) and check it out
+          # before reading VERSION, short_sha, and SOURCE_DATE_EPOCH.
+          if [[ -z "$TARGET_REF" ]]; then
+            resolved_sha="$(git rev-parse HEAD)"
+            resolved_label="${GITHUB_REF_NAME:-$GITHUB_REF}"
+          else
+            git fetch --tags --prune origin '+refs/heads/*:refs/remotes/origin/*'
+            branch_name="${TARGET_REF#refs/heads/}"
+            tag_name="${TARGET_REF#refs/tags/}"
+            resolved_sha=""
+            if sha="$(git rev-parse --verify "refs/remotes/origin/${branch_name}^{commit}" 2>/dev/null)"; then
+              resolved_sha="$sha"
+            elif sha="$(git rev-parse --verify "refs/tags/${tag_name}^{commit}" 2>/dev/null)"; then
+              resolved_sha="$sha"
+            elif sha="$(git rev-parse --verify "${TARGET_REF}^{commit}" 2>/dev/null)"; then
+              resolved_sha="$sha"
+            elif git fetch --no-tags origin -- "${TARGET_REF}" 2>/dev/null && sha="$(git rev-parse --verify "FETCH_HEAD^{commit}" 2>/dev/null)"; then
+              resolved_sha="$sha"
+            fi
+            if [[ -z "$resolved_sha" || ! "$resolved_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "ERROR: could not resolve ref '${TARGET_REF}' to a commit in this repository." >&2
+              exit 1
+            fi
+            resolved_label="$TARGET_REF"
+            git checkout --detach "$resolved_sha"
+          fi
+
           ver="$(cat VERSION | tr -d '[:space:]')"
           if [[ ! "$ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "ERROR: VERSION '$ver' is not valid semver (expected vX.Y.Z)" >&2
@@ -69,23 +175,136 @@ jobs:
             should_release="true"
           fi
 
+          case "$TARGET_OS" in
+            darwin) target_oses="darwin" ;;
+            linux)  target_oses="linux" ;;
+            all)
+              case "$TARGET_DISTRO" in
+                debian|ubuntu|rocky|docker) target_oses="linux" ;;
+                *) target_oses="linux darwin" ;;
+              esac
+              ;;
+          esac
+
+          case "$TARGET_ARCH" in
+            amd64)
+              target_arches="amd64"
+              docker_platforms="linux/amd64"
+              primary_runner="ubuntu-latest"
+              runner_matrix='[{"arch":"amd64","runner":"ubuntu-latest"}]'
+              ;;
+            arm64)
+              target_arches="arm64"
+              docker_platforms="linux/arm64"
+              primary_runner="ubuntu-24.04-arm"
+              runner_matrix='[{"arch":"arm64","runner":"ubuntu-24.04-arm"}]'
+              ;;
+            all)
+              target_arches="amd64 arm64"
+              docker_platforms="linux/amd64,linux/arm64"
+              primary_runner="ubuntu-latest"
+              runner_matrix='[{"arch":"amd64","runner":"ubuntu-latest"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]'
+              ;;
+          esac
+
+          run_edge_containers="false"
+          run_ghcr="false"
+          run_helm="false"
+          run_homebrew="false"
+          run_os_packages="false"
+          run_selinux="false"
+          pkg_formats=""
+
+          if [[ "$should_release" == "false" ]]; then
+            if [[ "$TARGET_OS" != "darwin" && ( "$TARGET_DISTRO" == "all" || "$TARGET_DISTRO" == "docker" ) ]]; then
+              run_edge_containers="true"
+            fi
+          else
+            if [[ "$TARGET_OS" != "darwin" && ( "$TARGET_DISTRO" == "all" || "$TARGET_DISTRO" == "docker" ) ]]; then
+              run_ghcr="true"
+              run_helm="true"
+            fi
+            if [[ "$TARGET_OS" == "all" && "$TARGET_ARCH" == "all" && ( "$TARGET_DISTRO" == "all" || "$TARGET_DISTRO" == "homebrew" ) ]]; then
+              run_homebrew="true"
+            fi
+            if [[ "$TARGET_OS" != "darwin" ]]; then
+              case "$TARGET_DISTRO" in
+                all)
+                  run_os_packages="true"
+                  run_selinux="true"
+                  pkg_formats="deb rpm"
+                  ;;
+                debian|ubuntu)
+                  run_os_packages="true"
+                  pkg_formats="deb"
+                  ;;
+                rocky)
+                  run_os_packages="true"
+                  run_selinux="true"
+                  pkg_formats="rpm"
+                  ;;
+              esac
+            fi
+          fi
+
           {
+            echo "checkout_ref=$resolved_sha"
+            echo "resolved_label=$resolved_label"
             echo "version=$ver"
             echo "chart_version=$chart_ver"
             echo "should_release=$should_release"
             echo "is_prerelease=$is_pre"
             echo "short_sha=$short_sha"
             echo "source_date_epoch=$epoch"
+            echo "primary_runner=$primary_runner"
+            echo "runner_matrix=$runner_matrix"
+            echo "target_oses=$target_oses"
+            echo "target_arches=$target_arches"
+            echo "docker_platforms=$docker_platforms"
+            echo "pkg_formats=$pkg_formats"
+            echo "run_edge_containers=$run_edge_containers"
+            echo "run_ghcr=$run_ghcr"
+            echo "run_helm=$run_helm"
+            echo "run_homebrew=$run_homebrew"
+            echo "run_os_packages=$run_os_packages"
+            echo "run_selinux=$run_selinux"
           } >> "$GITHUB_OUTPUT"
-          echo "Detected VERSION=$ver (tag_exists=$tag_exists, should_release=$should_release, prerelease=$is_pre)"
+
+          echo "Detected VERSION=$ver at $resolved_sha (tag_exists=$tag_exists, should_release=$should_release, prerelease=$is_pre)"
+
+          {
+            echo "### Manual Release Dispatch Plan"
+            echo ""
+            echo "| Setting | Value |"
+            echo "|---|---|"
+            echo "| Requested Ref | \`${resolved_label}\` |"
+            echo "| Resolved Commit | \`${resolved_sha}\` |"
+            echo "| Version | \`${ver}\` (tag_exists=\`${tag_exists}\`, force_release=\`${FORCE_RELEASE}\`) |"
+            echo "| Should Release | \`${should_release}\` |"
+            echo "| Target OS | \`${TARGET_OS}\` (\`${target_oses}\`) |"
+            echo "| Target Distro | \`${TARGET_DISTRO}\` |"
+            echo "| Target Arch | \`${TARGET_ARCH}\` (\`${target_arches}\`) |"
+            echo "| Docker Platforms | \`${docker_platforms}\` |"
+            echo "| Edge Containers | \`${run_edge_containers}\` |"
+            echo "| GHCR Release Images | \`${run_ghcr}\` |"
+            echo "| OCI Helm Chart | \`${run_helm}\` |"
+            echo "| Homebrew Tap | \`${run_homebrew}\` |"
+            echo "| OS Packages & Pages | \`${run_os_packages}\` (\`${pkg_formats:-none}\`, selinux=\`${run_selinux}\`) |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   verify-gate:
-    name: Release Verification Gate
+    name: Release Verification Gate (linux/${{ matrix.arch }})
     needs: detect-release
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect-release.outputs.runner_matrix) }}
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-release.outputs.checkout_ref }}
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -111,10 +330,10 @@ jobs:
           helm lint --strict deploy/charts/concert
 
   publish-edge-containers:
-    name: Publish Rolling Edge GHCR Images
+    name: Publish Rolling Edge GHCR Images (${{ inputs.arch }})
     needs: [detect-release, verify-gate]
-    if: needs.detect-release.outputs.should_release == 'false'
-    runs-on: ubuntu-latest
+    if: needs.detect-release.outputs.run_edge_containers == 'true'
+    runs-on: ${{ needs.detect-release.outputs.primary_runner }}
     permissions:
       contents: read
       packages: write
@@ -140,10 +359,13 @@ jobs:
           - name: bench-concert
             file: Dockerfile.bench
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-release.outputs.checkout_ref }}
 
       - name: Setup QEMU
+        if: inputs.arch == 'all'
         uses: docker/setup-qemu-action@v3
 
       - name: Setup Docker Buildx
@@ -161,7 +383,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.file }}
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ needs.detect-release.outputs.docker_platforms }}
           push: true
           build-args: |
             VERSION=${{ needs.detect-release.outputs.version }}
@@ -170,18 +392,19 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ matrix.name }}:sha-${{ needs.detect-release.outputs.short_sha }}
 
   github-release:
-    name: Tag, Build Tarballs/SBOMs & Publish GitHub Release
+    name: Tag, Build Tarballs/SBOMs & Publish GitHub Release (${{ inputs.os }} / ${{ inputs.arch }})
     needs: [detect-release, verify-gate]
     if: needs.detect-release.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.detect-release.outputs.primary_runner }}
     permissions:
       contents: write
       id-token: write
       attestations: write
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.detect-release.outputs.checkout_ref }}
           fetch-depth: 0
 
       - name: Setup Go
@@ -204,11 +427,13 @@ jobs:
             git push origin "refs/tags/${VERSION}"
           fi
 
-      - name: Build reproducible Linux + Darwin + FIPS tarballs & all 8 SBOMs
+      - name: Build reproducible tarballs & all 8 SBOMs
         env:
           SOURCE_DATE_EPOCH: ${{ needs.detect-release.outputs.source_date_epoch }}
+          TARGET_OSES: ${{ needs.detect-release.outputs.target_oses }}
+          TARGET_ARCHES: ${{ needs.detect-release.outputs.target_arches }}
         run: |
-          make dist
+          make dist TARGET_OSES="$TARGET_OSES" TARGET_ARCHES="$TARGET_ARCHES"
           (cd dist && sha256sum -c SHA256SUMS.txt)
 
       - name: Sign SHA256SUMS.txt with Cosign keyless OIDC
@@ -252,14 +477,14 @@ jobs:
           path: |
             dist/SHA256SUMS.txt
             dist/*.cdx.json
-            bin/*-linux-amd64
-            bin/*-linux-arm64
+            bin/*-linux-*
           retention-days: 1
 
   publish-ghcr:
-    name: Publish Cosign-Signed GHCR Multi-Arch Containers
+    name: Publish Cosign-Signed GHCR Containers (${{ inputs.arch }})
     needs: [detect-release, github-release]
-    runs-on: ubuntu-latest
+    if: needs.detect-release.outputs.run_ghcr == 'true'
+    runs-on: ${{ needs.detect-release.outputs.primary_runner }}
     permissions:
       contents: read
       packages: write
@@ -314,8 +539,10 @@ jobs:
             file: Dockerfile.bench
             fips: false
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-release.outputs.checkout_ref }}
 
       - name: Download SBOM artifacts
         uses: actions/download-artifact@v4
@@ -323,6 +550,7 @@ jobs:
           name: release-dist
 
       - name: Setup QEMU
+        if: inputs.arch == 'all'
         uses: docker/setup-qemu-action@v3
 
       - name: Setup Docker Buildx
@@ -366,13 +594,13 @@ jobs:
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
           echo "gofips=${gofips}" >> "$GITHUB_OUTPUT"
 
-      - name: Build & push multi-arch OCI index
+      - name: Build & push OCI image
         id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.file }}
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ needs.detect-release.outputs.docker_platforms }}
           push: true
           build-args: |
             VERSION=${{ needs.detect-release.outputs.version }}
@@ -397,14 +625,17 @@ jobs:
   publish-helm:
     name: Publish Cosign-Signed OCI Helm Chart
     needs: [detect-release, github-release]
-    runs-on: ubuntu-latest
+    if: needs.detect-release.outputs.run_helm == 'true'
+    runs-on: ${{ needs.detect-release.outputs.primary_runner }}
     permissions:
       contents: read
       packages: write
       id-token: write
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-release.outputs.checkout_ref }}
 
       - name: Setup Helm
         uses: azure/setup-helm@v4
@@ -442,13 +673,16 @@ jobs:
   publish-homebrew:
     name: Update Homebrew Tap (andreimerlescu/homebrew-tap)
     needs: [detect-release, github-release]
+    if: needs.detect-release.outputs.run_homebrew == 'true'
     environment: release
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.detect-release.outputs.primary_runner }}
     permissions:
       contents: read
     steps:
-      - name: Checkout concert
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-release.outputs.checkout_ref }}
 
       - name: Download release checksums
         uses: actions/download-artifact@v4
@@ -510,15 +744,18 @@ jobs:
           git push origin HEAD
 
   build-os-packages:
-    name: Build .deb / .rpm Packages + concert-selinux
+    name: Build OS Packages (${{ inputs.distro }} / ${{ inputs.arch }})
     needs: [detect-release, github-release]
-    runs-on: ubuntu-latest
+    if: needs.detect-release.outputs.run_os_packages == 'true'
+    runs-on: ${{ needs.detect-release.outputs.primary_runner }}
     permissions:
       contents: write
       id-token: write
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-release.outputs.checkout_ref }}
 
       - name: Download built Linux binaries
         uses: actions/download-artifact@v4
@@ -535,6 +772,7 @@ jobs:
         uses: sigstore/cosign-installer@v3
 
       - name: Compile SELinux module (concert.pp) in Rocky Linux 9
+        if: needs.detect-release.outputs.run_selinux == 'true'
         run: |
           mkdir -p /tmp/selinux-build
           cp packaging/selinux/concert.* /tmp/selinux-build/
@@ -543,28 +781,37 @@ jobs:
             make -f /usr/share/selinux/devel/Makefile concert.pp
           '
 
-      - name: Build .deb & .rpm packages via nfpm
+      - name: Build target OS packages via nfpm
         env:
           SOURCE_DATE_EPOCH: ${{ needs.detect-release.outputs.source_date_epoch }}
+          PKG_ARCHES: ${{ needs.detect-release.outputs.target_arches }}
+          PKG_FORMATS: ${{ needs.detect-release.outputs.pkg_formats }}
+          RUN_SELINUX: ${{ needs.detect-release.outputs.run_selinux }}
         run: |
           chmod 0755 bin/*-linux-*
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
-          CONCERT_SELINUX_PP=/tmp/selinux-build/concert.pp bash scripts/build-packages.sh
+          selinux_pp=""
+          if [[ "$RUN_SELINUX" == "true" ]]; then
+            selinux_pp="/tmp/selinux-build/concert.pp"
+          fi
+          CONCERT_SELINUX_PP="$selinux_pp" bash scripts/build-packages.sh
           cosign sign-blob --yes \
             --bundle dist/packages/PACKAGES-SHA256SUMS.txt.bundle \
             dist/packages/PACKAGES-SHA256SUMS.txt
 
-      - name: Attach .deb & .rpm packages to GitHub Release
+      - name: Attach OS packages to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.detect-release.outputs.version }}
         run: |
-          gh release upload "$VERSION" \
-            dist/packages/*.deb \
-            dist/packages/*.rpm \
-            dist/packages/PACKAGES-SHA256SUMS.txt \
-            dist/packages/PACKAGES-SHA256SUMS.txt.bundle \
-            --clobber
+          shopt -s nullglob
+          assets=(
+            dist/packages/*.deb
+            dist/packages/*.rpm
+            dist/packages/PACKAGES-SHA256SUMS.txt
+            dist/packages/PACKAGES-SHA256SUMS.txt.bundle
+          )
+          gh release upload "$VERSION" "${assets[@]}" --clobber
 
       - name: Upload OS packages artifact for Pages repo build
         uses: actions/upload-artifact@v4
@@ -576,13 +823,16 @@ jobs:
   build-apt-rpm-pages:
     name: Sign & Build APT + DNF Repositories
     needs: [detect-release, build-os-packages]
+    if: needs.detect-release.outputs.run_os_packages == 'true'
     environment: release
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.detect-release.outputs.primary_runner }}
     permissions:
       contents: read
     steps:
-      - name: Checkout
+      - name: Checkout resolved commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect-release.outputs.checkout_ref }}
 
       - name: Download current release OS packages
         uses: actions/download-artifact@v4
@@ -601,7 +851,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p /tmp/repo-pool
-          cp dist/packages/*.deb dist/packages/*.rpm /tmp/repo-pool/
+          shopt -s nullglob
+          for f in dist/packages/*.deb dist/packages/*.rpm; do
+            cp "$f" /tmp/repo-pool/
+          done
           for tag in $(gh release list --limit 10 --json tagName --jq '.[].tagName'); do
             gh release download "$tag" --pattern '*.deb' --pattern '*.rpm' --dir /tmp/repo-pool --skip-existing || true
           done
@@ -610,6 +863,7 @@ jobs:
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          REPO_FORMATS: ${{ needs.detect-release.outputs.pkg_formats }}
           SITE_BASE_URL: https://andreimerlescu.github.io/concert
         run: |
           if [[ -z "${GPG_PRIVATE_KEY:-}" ]]; then
@@ -632,6 +886,7 @@ jobs:
           PKG_DIR=/tmp/repo-pool \
           SITE_DIR=site \
           SITE_BASE_URL="$SITE_BASE_URL" \
+          REPO_FORMATS="$REPO_FORMATS" \
           GPG_KEY_ID="$GPG_KEY_ID" \
           bash scripts/build-apt-rpm-repo.sh
 
@@ -645,11 +900,12 @@ jobs:
 
   deploy-apt-rpm-pages:
     name: Deploy APT & DNF Repositories to GitHub Pages
-    needs: [build-apt-rpm-pages]
+    needs: [detect-release, build-apt-rpm-pages]
+    if: needs.detect-release.outputs.run_os_packages == 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.detect-release.outputs.primary_runner }}
     permissions:
       pages: write
       id-token: write
