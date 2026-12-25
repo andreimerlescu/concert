@@ -1,0 +1,24 @@
+{{- if .Values.cache.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "concert.fullname" . }}-cache
+  labels:
+    {{- include "concert.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cache
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "concert.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: cache
+  ports:
+    - name: cache
+      port: {{ .Values.cache.port }}
+      targetPort: cache
+      protocol: TCP
+    - name: metrics
+      port: {{ .Values.cache.metricsPort }}
+      targetPort: metrics
+      protocol: TCP
+{{- end }}

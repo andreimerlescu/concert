@@ -1,3 +1,20 @@
+# v1.0.1: package manager distribution, max_body_bytes, save-face upstream fallback & manual CI/release pipelines
+
+## Distribution & automation
+
+- **Multi-channel signed package distribution ([docs/DISTRIBUTION.md](DISTRIBUTION.md)):**
+  - Added reproducible Linux + Darwin + FIPS 140-3 release tarballs, 8 CycloneDX 1.5 SBOMs, `SHA256SUMS.txt`, Sigstore Cosign keyless OIDC signing, and SLSA Level 3 provenance attestations across all 8 binaries (`concert`, `wpconcert`, `econcert`, `concert-kv`, `concert-cache`, `concert-watchdog`, `concert-client`, `bench-concert`) plus 3 FIPS builds.
+  - Added native Debian/Ubuntu `.deb` (DEB822 signed APT repo) and Rocky/RHEL/Fedora `.rpm` (GPG-signed DNF repo + `concert-selinux` compiled policy module) packaging under `packaging/` (`nfpm`, systemd units, tmpfiles, non-auto-start config skeletons, side-by-side edition coexistence, and strict FIPS package conflict/replacement isolation), plus deterministic Homebrew tap formula rendering (`scripts/render-homebrew-formulae.py`) and OCI Helm chart (`deploy/charts/concert/` with JSON schema validation).
+  - Added strictly manual (`workflow_dispatch`-only, never auto-running on push/PR) `.github/workflows/ci.yml` and `.github/workflows/release.yml` pipelines with a branch/tag/commit `ref` input and 3 dropdown selectors (`os`, `distro`, `arch`) executing on native Linux `amd64` (`ubuntu-latest`) and `arm64` (`ubuntu-24.04-arm`) runners, plus filtered `Makefile` (`TARGET_OSES`, `TARGET_ARCHES`) and packaging script support.
+- **SELinux policy fix (`packaging/selinux/concert.te` & `installer.sh`):** Fixed `netlink_route_socket` rule (`{ create_socket_perms nlmsg_read }`) so `concert.pp` compiles cleanly under Rocky Linux 9 / EL9 `selinux-policy-devel`, enforced byte-for-byte in CI by `scripts/check-selinux-sync.sh`.
+
+## Behaviour, security & reliability upgrades
+
+- **Configurable proxied request body-size cap (`-max-body-bytes`, `CONCERT_MAX_BODY_BYTES`, `Concertfile` `max_body_bytes`).** Shared across `concert`, `wpconcert`, and `econcert` with standalone-safe default `0` (unlimited). Supports human-readable byte sizes (`64K`, `10M`, `1GiB`, `off`/`0`) at global, site, and per-`route` scopes in `Concertfile` / `.json` and hot-reloadable Portal settings; rejects declared oversized `Content-Length` with `413 Payload Too Large` before waiting-room/upstream allocation, aborts oversized chunked HTTP/FastCGI streams at byte `limit+1` without tripping upstream circuit breakers or incrementing `concert_upstream_errors_total`, sets `Connection: close` on HTTP/1.1, emits JSON `413` when `-api-json=true`, and exports `request_body_too_large_total` / `concert_request_body_too_large_total`.
+- **Save-Face Waiting Room on upstream outage/open circuit (`web/unavailable.html`):** Browser HTML requests receive a branded `503` Waiting Room Studio fallback (with strict CSP, `Retry-After`, i18n, and `data-no-auto-reload="1"` on non-GET/HEAD methods) when the upstream is unreachable or its circuit breaker is open, while APIs, assets, streams, WebSockets, keyed agents, and edge-to-leaf hop calls keep their raw protocol responses.
+- **Wildcard domain redirect rules (`redirect /* ...`) in `Concertfile`:** Preserves path, query string, and HTTP method (e.g., `308`) with longest-prefix precedence and double-slash open-redirect hardening.
+- **Test reliability:** Synchronized post-request waiting-room occupancy assertions with `ReverseProxy`'s `FlushInterval: -1` post-flush defer unwind via `waitRoomOccupancyZero`.
+
 # v1.0.0: strict capacity shrink, active-active multi-edge, hop replay & native mTLS, portal tier views & zero-downtime fast-lane ops
 
 ## Behaviour & security upgrades

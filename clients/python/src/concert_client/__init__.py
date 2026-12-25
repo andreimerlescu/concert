@@ -86,9 +86,11 @@ from .signals import (
 )
 
 __version__ = "1.0.0"
+__author__ = "YAH SOFTWARE LLC"
 
 __all__ = [
     "__version__",
+    "__author__",
     # secrets
     "REDACTED",
     "SecretBytes",

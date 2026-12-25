@@ -1,0 +1,67 @@
+{{- if .Values.cache.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "concert.fullname" . }}-cache
+  labels:
+    {{- include "concert.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cache
+spec:
+  replicas: {{ .Values.cache.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "concert.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: cache
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "concert.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: cache
+    spec:
+      serviceAccountName: {{ include "concert.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: concert-cache
+          image: {{ include "concert.cacheImage" . | quote }}
+          imagePullPolicy: {{ .Values.cache.image.pullPolicy }}
+          args:
+            - "-listen"
+            - {{ printf ":%d" (int .Values.cache.port) | quote }}
+            - "-metrics-listen"
+            - {{ printf ":%d" (int .Values.cache.metricsPort) | quote }}
+            - "-max-bytes"
+            - {{ printf "%d" (int64 .Values.cache.maxBytes) | quote }}
+          ports:
+            - name: cache
+              containerPort: {{ .Values.cache.port }}
+              protocol: TCP
+            - name: metrics
+              containerPort: {{ .Values.cache.metricsPort }}
+              protocol: TCP
+          env:
+            - name: CONCERT_CACHE_SECRET_FILE
+              value: {{ printf "/run/secrets/concert-cache/%s" .Values.cache.secretKey | quote }}
+          livenessProbe:
+            httpGet:
+              path: /_cache/healthz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.cache.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: cache-secret
+              mountPath: /run/secrets/concert-cache
+              readOnly: true
+      volumes:
+        - name: cache-secret
+          secret:
+            secretName: {{ .Values.cache.existingSecret | quote }}
+            defaultMode: 0400
+{{- end }}

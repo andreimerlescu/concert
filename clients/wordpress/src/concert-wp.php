@@ -8,7 +8,8 @@ declare(strict_types=1);
  * Version:           1.0.0
  * Requires at least: 6.0
  * Requires PHP:      8.1
- * Author:            Concert Contributors
+ * Author:            YAH SOFTWARE LLC
+ * Author URI:        https://github.com/andreimerlescu
  * License:           Apache-2.0
  * License URI:       https://www.apache.org/licenses/LICENSE-2.0
  * Text Domain:       concert-wp

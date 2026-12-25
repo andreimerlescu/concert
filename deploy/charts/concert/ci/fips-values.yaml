@@ -1,0 +1,11 @@
+edition: wpconcert
+fips: true
+workloadKind: Deployment
+replicaCount: 2
+config:
+  upstream: "fcgi://php-fpm.default.svc.cluster.local:9000"
+secrets:
+  existingSecret: wpconcert-secrets
+cache:
+  enabled: true
+  existingSecret: concert-cache-secret

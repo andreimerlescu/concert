@@ -69,7 +69,13 @@ type generation struct {
 
 // defaultBusyHTML holds Concert's embedded 503 busy page bytes when populated
 // by edition_core.go; loadBusyHTML falls back to it when -busy-html is unset.
-var defaultBusyHTML []byte
+// defaultUnavailableHTML holds Concert's embedded 503 save-face waiting room
+// standby page served to HTML browsers when the upstream origin is unreachable
+// or its circuit breaker is open.
+var (
+	defaultBusyHTML        []byte
+	defaultUnavailableHTML []byte
+)
 
 // current is the generation serving requests now.
 func (a *app) current() *generation {

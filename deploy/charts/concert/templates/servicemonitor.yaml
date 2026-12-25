@@ -1,0 +1,27 @@
+{{- if .Values.observability.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "concert.fullname" . }}
+  labels:
+    {{- include "concert.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "concert.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /_room/metrics
+      interval: {{ .Values.observability.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.observability.serviceMonitor.scrapeTimeout }}
+      {{- if .Values.observability.serviceMonitor.bearerTokenSecretName }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .Values.observability.serviceMonitor.bearerTokenSecretName | quote }}
+          key: {{ .Values.observability.serviceMonitor.bearerTokenSecretKey | quote }}
+      {{- end }}
+{{- end }}

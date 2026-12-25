@@ -1,0 +1,49 @@
+name: concert-watchdog
+arch: ${PKG_ARCH}
+platform: linux
+version: ${CONCERT_PKG_VERSION}
+release: "1"
+section: net
+priority: optional
+maintainer: "Andrei Merlescu <andrei@merlescu.io>"
+description: |
+  Concert independent liveness, resource, and recovery supervisor daemon.
+vendor: YAH SOFTWARE LLC
+homepage: https://github.com/andreimerlescu/concert
+license: Apache-2.0
+
+depends:
+  - concert-common (= ${CONCERT_PKG_VERSION}-1)
+
+overrides:
+  rpm:
+    depends:
+      - concert-common = ${CONCERT_PKG_VERSION}-1
+    recommends:
+      - concert-selinux
+
+contents:
+  - src: bin/concert-watchdog-linux-${PKG_ARCH}
+    dst: /usr/bin/concert-watchdog
+    file_info:
+      mode: 0755
+      owner: root
+      group: root
+  - src: packaging/systemd/concert-watchdog.service
+    dst: /usr/lib/systemd/system/concert-watchdog.service
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: packaging/config/concert-watchdog.env
+    dst: /etc/concert/concert-watchdog.env
+    type: config|noreplace
+    file_info:
+      mode: 0640
+      owner: root
+      group: concert
+
+scripts:
+  postinstall: ${PKG_POSTINST}
+  preremove: ${PKG_PRERM}
+  postremove: ${PKG_POSTRM}

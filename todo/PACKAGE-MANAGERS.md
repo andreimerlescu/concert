@@ -1,8 +1,15 @@
 # RFC: Concert Suite Package Managers & Signed Artifact Distribution
 
-> **Status: DEFERRED ENGINEERING RFC — Awaiting Senior Peer Review**
+> **Status: IMPLEMENTED — Automated via GitHub Actions on Merge into `master`**
 >
-> **Implementation State:** Intentionally **not** implemented or scheduled. Per the author's explicit decision, Concert `v1.0.0` ships exclusively via reproducible static Linux tarballs (`make dist`), CycloneDX 1.5 SBOMs, `SHA256SUMS.txt`, multi-arch distroless Dockerfiles (`Dockerfile`, `Dockerfile.wpconcert`, `Dockerfile.econcert`), and the confined systemd/SELinux `installer.sh`. Do **not** open package-repository PRs, tap repositories, or Helm charts until senior peer reviewers sign off on the Go/No-Go checklist in [Section 7](#7-senior-peer-review-gono-go-checklist).
+> **Implementation State:** All five distribution channels described in this RFC are implemented and automated in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) and [`.github/workflows/release.yml`](../.github/workflows/release.yml). See [`docs/DISTRIBUTION.md`](../docs/DISTRIBUTION.md) for operator installation, cryptographic verification, and maintainer key-rotation runbooks.
+>
+> **Resolved Design Decisions (Section 6):**
+> 1. **Front-door coexistence:** `concert`, `wpconcert`, and `econcert` share `concert-common` and install distinct systemd units (`concert.service`, `wpconcert.service`, `econcert.service`) so editions coexist side-by-side; `-fips` packages conflict/replace only their matching non-FIPS edition.
+> 2. **APT/RPM hosting:** Self-hosted static GPG-signed APT (DEB822) and DNF repositories deployed to GitHub Pages (`https://andreimerlescu.github.io/concert/{apt,rpm}`) from GitHub Release package history (zero binary git bloat), signed with `GPG_PRIVATE_KEY` in the `release` environment.
+> 3. **SELinux ownership:** Canonical policy lives in `packaging/selinux/concert.{te,fc,if}` and is kept byte-for-byte synced with `installer.sh` by `scripts/check-selinux-sync.sh` in CI; `concert-selinux` `noarch` RPM is compiled in CI inside a Rocky Linux 9 container.
+> 4. **SBOM completeness:** `make sbom` and `make dist` emit CycloneDX 1.5 SBOMs for all 8 binaries (including `concert-client` and `bench-concert`) and attach them as Cosign attestations.
+> 5. **Darwin builds & Homebrew tap:** `make dist` produces `darwin/arm64` and `darwin/amd64` tarballs for all 8 non-FIPS binaries; `release.yml` renders and commits `Formula/{concert,concert-client,bench-concert,concert-suite}.rb` to `github.com/andreimerlescu/homebrew-tap` via `HOMEBREW_TAP_TOKEN`.
 
 ---
 

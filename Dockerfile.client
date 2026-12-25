@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+
+ARG GO_VERSION=1.27
+ARG GOFIPS140=off
+ARG VERSION=v1.0.1
+
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS builder
+
+WORKDIR /src
+ENV GOTOOLCHAIN=auto
+
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+
+COPY VERSION LICENSE version.go ./
+COPY cmd/concert-client ./cmd/concert-client
+COPY internal ./internal
+
+ARG TARGETOS
+ARG TARGETARCH
+ARG GOFIPS140
+
+RUN CGO_ENABLED=0 \
+    GOOS=${TARGETOS:-linux} \
+    GOARCH=${TARGETARCH:-amd64} \
+    GOFIPS140=${GOFIPS140} \
+    go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/concert-client ./cmd/concert-client && \
+    mkdir -p /rootfs/var/lib/concert-client && \
+    chmod 0700 /rootfs/var/lib/concert-client
+
+# Minimal, non-root, distroless runtime image (no shell, no package manager).
+FROM gcr.io/distroless/static-debian12:nonroot
+
+ARG VERSION=v1.0.1
+
+LABEL org.opencontainers.image.title="concert-client" \
+      org.opencontainers.image.description="Operator and AI-Agent CLI for Concert Waiting Rooms, NFT VIP, and 4-Chain x402 Fast-Lane Bidding" \
+      org.opencontainers.image.source="https://github.com/andreimerlescu/concert" \
+      org.opencontainers.image.authors="YAH SOFTWARE LLC (Andrei Merlescu)" \
+      org.opencontainers.image.vendor="YAH SOFTWARE LLC" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}"
+
+COPY --from=builder /out/concert-client /usr/local/bin/concert-client
+COPY --from=builder --chown=65532:65532 /rootfs/var/lib/concert-client /var/lib/concert-client
+
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/concert-client"]

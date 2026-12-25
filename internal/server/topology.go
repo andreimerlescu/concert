@@ -645,6 +645,7 @@ func (g *generation) gateDirect(next gin.HandlerFunc) gin.HandlerFunc {
 func (g *generation) forwardAs(class trafficClass) gin.HandlerFunc {
 	hc := toHopClass(class)
 	return func(c *gin.Context) {
+		c.Set(ctxTrafficClass, class)
 		c.Set(ctxHopClass, hc)
 		g.forward(c)
 	}

@@ -1,0 +1,13 @@
+{
+  "enabled": false,
+  "max_records": 100000,
+  "offers": [
+    {
+      "id": "example-pass",
+      "description": "Example Fast-Lane Pass (see docs/FASTLANE.md — disabled by default)",
+      "ttl_seconds": 900,
+      "max_timeout_seconds": 120,
+      "prices": []
+    }
+  ]
+}

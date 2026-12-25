@@ -42,6 +42,7 @@ type counters struct {
 	upstreamUnavail          atomic.Int64 // 502-504 (excluding edge leaf backpressure): app not answering
 	upstreamErrors           atomic.Int64
 	upstreamBodyIdleTimeouts atomic.Int64 // non-stream upstream response bodies aborted due to idle timeout
+	bodyTooLarge             atomic.Int64 // non-stream proxied requests rejected with 413 Payload Too Large
 	upstreamLatency          durationHistogram
 
 	clusterSyncSent     atomic.Int64

@@ -46,6 +46,7 @@ var (
 
 // cliOptions holds parsed command-line options for concert-client.
 type cliOptions struct {
+	showVersion     bool
 	nft             bool
 	direct          bool
 	waitPath        string
@@ -335,6 +336,8 @@ func parseCLIArgs(args []string) (cliOptions, error) {
 		arg := args[i]
 		name, eqVal, hasEq := strings.Cut(arg, "=")
 		switch {
+		case (arg == "-version" || arg == "--version") && len(args) == 1:
+			opts.showVersion = true
 		case arg == "--nft" && !opts.nft && !opts.direct && opts.waitPath == "":
 			opts.nft = true
 		case arg == "--direct" && !opts.nft && !opts.direct && opts.waitPath == "":

@@ -77,18 +77,36 @@ Every binary in the Concert Suite is **100% open-source under Apache-2.0** (zero
 
 ## Install
 
+Concert is distributed across five signed channels (manually dispatched via GitHub Actions — see [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) for full Cosign, SLSA, and GPG verification instructions):
+
+- **Homebrew (macOS & Linuxbrew):**
+  ```sh
+  brew tap andreimerlescu/tap
+  brew install andreimerlescu/tap/concert          # core proxy (+ concert-client, bench-concert, concert-suite)
+  ```
+- **Containers (GHCR multi-arch distroless, Cosign-signed + FIPS variants):**
+  ```sh
+  docker pull ghcr.io/andreimerlescu/concert:v1.0.1        # or wpconcert, econcert, concert-kv, concert-cache, concert-watchdog
+  ```
+- **Kubernetes (Cosign-signed OCI Helm Chart):**
+  ```sh
+  helm upgrade --install concert oci://ghcr.io/andreimerlescu/charts/concert --version 1.0.1
+  ```
+- **Debian / Ubuntu (Signed APT DEB822 repo) & Rocky / RHEL / Fedora (Signed DNF repo + `concert-selinux`):** See [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#14-debian--ubuntu-deb-signed-apt-repository--deb822).
+- **From source (`go install` / `Makefile`):**
+
     go install github.com/andreimerlescu/concert/cmd/concert@latest
     go install -tags wordpress github.com/andreimerlescu/concert/cmd/wpconcert@latest
     go install -tags "wordpress,enterprise" github.com/andreimerlescu/concert/cmd/econcert@latest
 
-Or build the Linux static binaries, FIPS builds, release tarballs, and per-edition CycloneDX SBOMs from source:
+Or build the Linux + Darwin static binaries, Linux FIPS builds, release tarballs, and all 8 CycloneDX 1.5 SBOMs from source:
 
     git clone https://github.com/andreimerlescu/concert.git
     cd concert
     make build
     make dist
 
-`make build` writes static Linux binaries (`linux/amd64` and `linux/arm64`) for all 8 binaries (`concert`, `wpconcert`, `econcert`, `concert-kv`, `concert-cache`, `concert-watchdog`, `bench-concert`, and `concert-client`) to `bin/`. `make dist` packages Linux release `.tar.gz` tarballs (including FIPS 140-3 builds), CycloneDX 1.5 SBOMs, and `SHA256SUMS.txt` into `dist/`. For local development on another OS, build directly with `go build ./cmd/concert`. Requires Go 1.27.3 or newer (`room v1.9.0` / `sema v1.3.0`).
+`make build` writes static Linux binaries (`linux/amd64` and `linux/arm64`) for all 8 binaries (`concert`, `wpconcert`, `econcert`, `concert-kv`, `concert-cache`, `concert-watchdog`, `bench-concert`, and `concert-client`) to `bin/`. `make dist` packages Linux and Darwin `.tar.gz` tarballs (plus Linux FIPS 140-3 builds), all 8 CycloneDX 1.5 SBOMs, and `SHA256SUMS.txt` into `dist/`. Requires Go 1.27.3 or newer (`room v1.9.0` / `sema v1.3.0`).
 
 On RHEL, Alma, Rocky, CentOS Stream or Fedora, `installer.sh` installs a prebuilt binary (and optionally `concert-watchdog` with `CONCERT_WATCHDOG=1`) as a confined systemd service under SELinux enforcing mode, downloads the IPtoASN database for IP details, and schedules its daily refresh. See [Tutorial 01](docs/tutorials/01-single-host-vps.md) and the comments at the top of the script.
 
@@ -203,6 +221,7 @@ Every option can be set with a flag or an environment variable. A flag overrides
 | `-agent-places` | `CONCERT_AGENT_PLACES` | `4` | Places in line one client address (IPv6: its /64) may hold through `Concert-Session`; past it, 429 and a strike |
 | `-upstream-timeout` | `CONCERT_UPSTREAM_TIMEOUT` | `60s` | How long to wait for the origin's response headers (`90s` in WordPress preset) |
 | `-upstream-body-idle-timeout` | `CONCERT_UPSTREAM_BODY_IDLE_TIMEOUT` | `30s` | Max idle pause between upstream response body chunks on non-stream requests, `1s`–`24h` (0 disables; exempts `-stream-paths`, SSE, and `101`) |
+| `-max-body-bytes` | `CONCERT_MAX_BODY_BYTES` | `0` | Max inbound request body size in bytes on non-stream proxied requests (`413 Payload Too Large` when exceeded; `0` disables; also configurable per global, site, or `route` via `Concertfile` `max_body_bytes`) |
 | `-api-json` | `CONCERT_API_JSON` | `true` | Answer queued non-browser clients with JSON 429 instead of HTML |
 | `-retry-after` | `CONCERT_RETRY_AFTER` | `5` | `Retry-After` seconds sent to queued API clients |
 | `-tls-domains` | `CONCERT_TLS_DOMAINS` | *(empty)* | Hostnames to get Let's Encrypt certificates for; enables TLS on `-listen` |
@@ -816,9 +835,11 @@ The tests never read your `NADDR_DATA`; they build small databases of their own.
 - **Security Policy:** See [SECURITY.md](SECURITY.md) for private vulnerability disclosure via GitHub Security Advisories and release verification baselines.
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for engineering standards, repository rules, and verification commands.
 
-## License
+## Author & License
 
-Copyright 2026 Andrei Merlescu
+Concert is authored and published by **YAH SOFTWARE LLC** (created by Andrei Merlescu).
+
+Copyright 2026 Andrei Merlescu / YAH SOFTWARE LLC
 
 Licensed under the Apache License, Version 2.0. You may not use this project except in compliance with the License. You may obtain a copy of the License at
 

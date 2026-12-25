@@ -1,0 +1,14 @@
+.DS_Store
+.git/
+.gitignore
+*.swp
+*.bak
+*.tmp
+*.orig
+*.pem
+*.key
+*.env
+.env*
+secrets*
+credentials*
+ci/

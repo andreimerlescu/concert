@@ -49,12 +49,14 @@ var errorProtectedSecurityHeaders = map[string]struct{}{
 // configfile.RouteConfig entry. Immutable after buildRouteTable except for
 // concurrency-safe limiter, pool, and semaphore internals.
 type compiledRoute struct {
-	cfg     configfile.RouteConfig
-	prefix  string // normalized path prefix (leading "/", cleaned)
-	pool    *upstreamPool
-	proxy   *httputil.ReverseProxy
-	limiter *guard.RouteLimiter
-	sem     sema.Semaphore
+	cfg             configfile.RouteConfig
+	prefix          string // normalized path prefix (leading "/", cleaned)
+	pool            *upstreamPool
+	proxy           *httputil.ReverseProxy
+	limiter         *guard.RouteLimiter
+	sem             sema.Semaphore
+	hasMaxBodyBytes bool
+	maxBodyBytes    int64
 }
 
 // matches reports whether reqPath matches r.prefix on a segment boundary.
@@ -119,13 +121,19 @@ func (r *compiledRoute) stripRequestPath(reqPath string) string {
 	return trimmed
 }
 
+type prefixRedirect struct {
+	prefix string // "/" for catch-all "/*", or "/old" for "/old/*"
+	rule   configfile.RedirectRule
+}
+
 // routeTable holds compiled path-based upstream routes (sorted longest-prefix
-// first), exact-path redirects, and safe response header rules for one
-// generation. Immutable after construction; safe for concurrent use.
+// first), exact-path and wildcard-prefix redirects, and safe response header
+// rules for one generation. Immutable after construction; safe for concurrent use.
 type routeTable struct {
-	routes    []*compiledRoute
-	redirects map[string]configfile.RedirectRule
-	headers   []configfile.HeaderRule
+	routes          []*compiledRoute
+	redirects       map[string]configfile.RedirectRule
+	prefixRedirects []prefixRedirect
+	headers         []configfile.HeaderRule
 }
 
 // buildRouteTable compiles cfg.siteRoutes, cfg.siteRedirects, and
@@ -195,8 +203,23 @@ func buildRouteTable(
 		}
 		rr.From = from
 		rr.Status = status
-		rt.redirects[from] = rr
+		if strings.HasSuffix(from, "/*") {
+			pfx := strings.TrimSuffix(from, "/*")
+			if pfx == "" {
+				pfx = "/"
+			}
+			rt.prefixRedirects = append(rt.prefixRedirects, prefixRedirect{prefix: pfx, rule: rr})
+		} else {
+			rt.redirects[from] = rr
+		}
 	}
+
+	sort.Slice(rt.prefixRedirects, func(i, j int) bool {
+		if len(rt.prefixRedirects[i].prefix) != len(rt.prefixRedirects[j].prefix) {
+			return len(rt.prefixRedirects[i].prefix) > len(rt.prefixRedirects[j].prefix)
+		}
+		return rt.prefixRedirects[i].prefix < rt.prefixRedirects[j].prefix
+	})
 
 	wrappedModify := wrapSiteHeadersModify(modify, rt.headers)
 
@@ -272,6 +295,19 @@ func buildRouteTable(
 			cr.sem = sem
 		}
 
+		if strings.TrimSpace(rc.MaxBodyBytes) != "" {
+			n, err := configfile.ParseByteSize(rc.MaxBodyBytes)
+			if err != nil {
+				if cr.pool != nil {
+					cr.pool.close()
+				}
+				cleanupOnErr()
+				return nil, fmt.Errorf("route %s max_body_bytes: %w", prefix, err)
+			}
+			cr.hasMaxBodyBytes = true
+			cr.maxBodyBytes = n
+		}
+
 		rt.routes = append(rt.routes, cr)
 	}
 
@@ -341,32 +377,51 @@ func (rt *routeTable) match(reqPath string) *compiledRoute {
 	return nil
 }
 
-// matchRedirect looks up an exact normalized redirect rule for reqPath.
-//
-// # Parameters
-//
-//   - reqPath: Incoming HTTP request URL path.
-//
-// # Returns
-//
-// The matching RedirectRule and true if found, or zero value and false.
-//
-// # Example
-//
-//	if rule, ok := g.routes.matchRedirect("/old"); ok {
-//	    c.Redirect(rule.Status, rule.To)
-//	}
-//
-// # Used By
-//
-// Called by generation.routeDispatchMiddleware in internal/server/routes_wiring.go.
-func (rt *routeTable) matchRedirect(reqPath string) (configfile.RedirectRule, bool) {
-	if rt == nil || len(rt.redirects) == 0 {
-		return configfile.RedirectRule{}, false
+// matchRedirect looks up an exact normalized redirect rule for reqPath first,
+// then falls back to longest-prefix wildcard redirect rules ("/*" or "/old/*"),
+// preserving the remaining path and query string on wildcard matches.
+func (rt *routeTable) matchRedirect(reqPath, rawQuery string) (int, string, bool) {
+	if rt == nil || (len(rt.redirects) == 0 && len(rt.prefixRedirects) == 0) {
+		return 0, "", false
 	}
 	cleaned := normalizeRoutePrefix(reqPath)
-	rr, ok := rt.redirects[cleaned]
-	return rr, ok
+	if cleaned == "" {
+		return 0, "", false
+	}
+	if rr, ok := rt.redirects[cleaned]; ok {
+		return rr.Status, rr.To, true
+	}
+	for _, pr := range rt.prefixRedirects {
+		var suffix string
+		if pr.prefix == "/" {
+			suffix = cleaned
+		} else if cleaned == pr.prefix {
+			suffix = ""
+		} else if strings.HasPrefix(cleaned, pr.prefix+"/") {
+			suffix = strings.TrimPrefix(cleaned, pr.prefix)
+		} else {
+			continue
+		}
+		if suffix != "" && suffix != "/" && strings.HasSuffix(reqPath, "/") && !strings.HasSuffix(suffix, "/") {
+			suffix += "/"
+		}
+		dst := pr.rule.To
+		if suffix != "" {
+			dst = strings.TrimRight(dst, "/") + suffix
+		}
+		if rawQuery != "" && !strings.ContainsAny(rawQuery, "\r\n\x00") {
+			sep := "?"
+			if strings.Contains(dst, "?") {
+				sep = "&"
+			}
+			dst += sep + rawQuery
+		}
+		if !isSafeRedirectTarget(dst) {
+			return 0, "", false
+		}
+		return pr.rule.Status, dst, true
+	}
+	return 0, "", false
 }
 
 // normalizeRoutePrefix ensures p starts with "/" and cleans redundant slashes.
@@ -549,10 +604,10 @@ func (g *generation) routeDispatchMiddleware(c *gin.Context) {
 		return
 	}
 
-	if rr, ok := rt.matchRedirect(p); ok {
+	if status, target, ok := rt.matchRedirect(p, c.Request.URL.RawQuery); ok {
 		c.Set(ctxSkipWaitingHeaders, true)
 		c.Header("Cache-Control", "no-store")
-		c.Redirect(rr.Status, rr.To)
+		c.Redirect(status, target)
 		c.Abort()
 		return
 	}

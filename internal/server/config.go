@@ -85,6 +85,7 @@ type config struct {
 	upstreamBodyIdleTimeout time.Duration
 	bodyReadIdleTimeout     time.Duration
 	maxUploadTime           time.Duration
+	maxBodyBytes            int64
 	apiJSON                 bool
 	retryAfter              int
 	adminToken              string
@@ -488,6 +489,9 @@ func (c *config) normalize() error {
 	}
 	if c.maxUploadTime < 0 {
 		return fmt.Errorf("invalid -max-upload-time %s: must not be negative", c.maxUploadTime)
+	}
+	if c.maxBodyBytes < 0 {
+		return fmt.Errorf("invalid -max-body-bytes %d: must not be negative", c.maxBodyBytes)
 	}
 	if c.upstreamHealthPath != "" && !strings.HasPrefix(c.upstreamHealthPath, "/") {
 		return fmt.Errorf("invalid -upstream-health-path %q: must start with /", c.upstreamHealthPath)

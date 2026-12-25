@@ -48,6 +48,9 @@ type RouteConfig struct {
 	Bypass bool `json:"bypass,omitempty"`
 	// Cap optionally overrides the concurrency cap for matching requests (must be >= 0).
 	Cap int32 `json:"cap,omitempty"`
+	// MaxBodyBytes optionally overrides the site request body-size cap for
+	// matching non-stream requests (e.g. "64K", "10M", "1048576", or "off"/"0").
+	MaxBodyBytes string `json:"max_body_bytes,omitempty"`
 	// AgentBidding enables AI agent pass bidding for matching requests when true.
 	AgentBidding bool `json:"agent_bidding,omitempty"`
 }
@@ -193,6 +196,12 @@ func (p *parser) parseRouteBlock(dir token) (RouteConfig, error) {
 				return r, err
 			}
 			r.Cap = v
+		case "max_body_bytes":
+			v, err := requireOneArg(sub, args)
+			if err != nil {
+				return r, err
+			}
+			r.MaxBodyBytes = v
 		case "agent_bidding":
 			b, err := parseBoolArg(sub, args)
 			if err != nil {
@@ -453,6 +462,13 @@ func normalizeAndValidateRoute(r *RouteConfig, seen map[string]struct{}) error {
 
 	if r.Cap < 0 {
 		return fmt.Errorf("path %q: cap must not be negative", normPath)
+	}
+	if r.MaxBodyBytes != "" {
+		spec := strings.TrimSpace(r.MaxBodyBytes)
+		if _, err := ParseByteSize(spec); err != nil {
+			return fmt.Errorf("path %q: invalid max_body_bytes %q: %w", normPath, r.MaxBodyBytes, err)
+		}
+		r.MaxBodyBytes = spec
 	}
 	return nil
 }
@@ -1069,6 +1085,9 @@ func formatSiteExtensions(b *strings.Builder, s SiteConfig, quote func(string) s
 		}
 		if r.Cap > 0 {
 			fmt.Fprintf(b, "        cap %d\n", r.Cap)
+		}
+		if r.MaxBodyBytes != "" {
+			fmt.Fprintf(b, "        max_body_bytes %s\n", quote(r.MaxBodyBytes))
 		}
 		if r.AgentBidding {
 			b.WriteString("        agent_bidding on\n")

@@ -469,7 +469,7 @@ write_policy() {
     mkdir -p "$dir"
 
     cat > "$dir/$MODULE.te" <<'EOF'
-policy_module(concert, 1.3.0)
+policy_module(concert, 1.4.0)
 
 ########################################
 # Declarations
@@ -490,10 +490,14 @@ type concert_etc_t;
 files_config_file(concert_etc_t)
 
 # Let's Encrypt account key and certificates, settings.json, bans.json, the
-# saved queue, the history log and the IPtoASN database under
-# /var/lib/concert (and any NADDR_DATA directory the installer labels).
+# saved queue, the history log, concert-kv WAL/snapshots, and the IPtoASN
+# database under /var/lib/concert and /var/lib/concert-kv.
 type concert_var_lib_t;
 files_type(concert_var_lib_t)
+
+# Runtime Unix sockets under /run/concert, /run/concert-kv, /run/concert-cache.
+type concert_var_run_t;
+files_pid_file(concert_var_run_t)
 
 # Ports concert may listen on (main listener, admin portal, extra ports).
 type concert_port_t;
@@ -527,24 +531,33 @@ allow concert_t self:unix_stream_socket create_stream_socket_perms;
 allow concert_t self:unix_dgram_socket create_socket_perms;
 allow concert_t self:tcp_socket { accept listen create_stream_socket_perms };
 allow concert_t self:udp_socket create_socket_perms;
-allow concert_t self:netlink_route_socket r_netlink_socket_perms;
+allow concert_t self:netlink_route_socket { create_socket_perms nlmsg_read };
 
-# Configuration under /etc/concert, including fastlane.json and networks.json
+# Configuration under /etc/concert, including fastlane.json, networks.json, and secrets/
 list_dirs_pattern(concert_t, concert_etc_t, concert_etc_t)
 read_files_pattern(concert_t, concert_etc_t, concert_etc_t)
 
-# State under /var/lib/concert
+# State under /var/lib/concert and /var/lib/concert-kv
 files_search_var_lib(concert_t)
 manage_dirs_pattern(concert_t, concert_var_lib_t, concert_var_lib_t)
 manage_files_pattern(concert_t, concert_var_lib_t, concert_var_lib_t)
 
-# Listening: its own ports, plus the standard web ports (80/443, 8080, ...)
+# Runtime Unix sockets under /run/concert*
+files_pid_filetrans(concert_t, concert_var_run_t, { dir file sock_file })
+manage_dirs_pattern(concert_t, concert_var_run_t, concert_var_run_t)
+manage_files_pattern(concert_t, concert_var_run_t, concert_var_run_t)
+manage_sock_files_pattern(concert_t, concert_var_run_t, concert_var_run_t)
+
+# Listening: its own ports, plus the standard web ports (80/443 TCP + 443 UDP HTTP/3, 8080, ...)
 corenet_tcp_bind_generic_node(concert_t)
+corenet_udp_bind_generic_node(concert_t)
 allow concert_t { concert_port_t http_port_t http_cache_port_t }:tcp_socket name_bind;
+allow concert_t { concert_port_t http_port_t http_cache_port_t }:udp_socket name_bind;
 
 # Listen addresses changed in the admin portal, on ports nobody labeled.
 tunable_policy(`concert_bind_any_port',`
 	corenet_tcp_bind_all_unreserved_ports(concert_t)
+	corenet_udp_bind_all_unreserved_ports(concert_t)
 ')
 
 # Upstream origin, a naddr service, chain endpoints, a policy service,
@@ -575,9 +588,21 @@ EOF
 
     cat > "$dir/$MODULE.fc" <<'EOF'
 /usr/local/bin/concert		--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/local/bin/wpconcert	--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/local/bin/econcert		--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/local/bin/concert-kv	--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/local/bin/concert-cache	--	gen_context(system_u:object_r:concert_exec_t,s0)
 /usr/local/bin/concert-watchdog	--	gen_context(system_u:object_r:concert_exec_t,s0)
-/etc/concert(/.*)?		gen_context(system_u:object_r:concert_etc_t,s0)
-/var/lib/concert(/.*)?		gen_context(system_u:object_r:concert_var_lib_t,s0)
+/usr/bin/concert		--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/bin/wpconcert		--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/bin/econcert		--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/bin/concert-kv		--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/bin/concert-cache		--	gen_context(system_u:object_r:concert_exec_t,s0)
+/usr/bin/concert-watchdog	--	gen_context(system_u:object_r:concert_exec_t,s0)
+/etc/concert(/.*)?			gen_context(system_u:object_r:concert_etc_t,s0)
+/var/lib/concert(/.*)?			gen_context(system_u:object_r:concert_var_lib_t,s0)
+/var/lib/concert-kv(/.*)?		gen_context(system_u:object_r:concert_var_lib_t,s0)
+/run/concert(-kv|-cache)?(/.*)?		gen_context(system_u:object_r:concert_var_run_t,s0)
 EOF
 
     cat > "$dir/$MODULE.if" <<'EOF'

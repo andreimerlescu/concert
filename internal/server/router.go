@@ -73,10 +73,12 @@ func buildRouter(g *generation) (engine *gin.Engine, err error) {
 	if g.routes != nil {
 		r.Use(g.routeDispatchMiddleware)
 	}
+	streamRules := parsePaths(cfg.streamPaths)
+	r.Use(g.maxBodyEarlyCheck(streamRules))
 	registerPaths(r, parsePaths(cfg.bypass), g.serveStaticOrForward(false, classBypass))
 	registerPaths(r, parsePaths(cfg.assets), g.assets.private, g.serveStaticOrForward(true, classAsset))
 	registerPaths(r, parsePaths(cfg.assetPublic), g.assets.public, g.serveStaticOrForward(true, classAsset))
-	registerPaths(r, parsePaths(cfg.streamPaths), g.streams.handle, g.forwardAs(classStream))
+	registerPaths(r, streamRules, g.streams.handle, g.forwardAs(classStream))
 
 	// ---- Offload remaining mounted/root static files before the waiting room. ----
 	if g.static != nil {
@@ -235,11 +237,64 @@ func (g *generation) gated(c *gin.Context) {
 	g.forwardPage(c)
 }
 
+// effectiveMaxBodyBytes returns the active inbound request body-size cap in
+// bytes for c (0 = unlimited). A declarative route's max_body_bytes (including
+// explicit "0"/"off") overrides the site/global/CLI max_body_bytes.
+func (g *generation) effectiveMaxBodyBytes(c *gin.Context) int64 {
+	if cr := matchedRouteFrom(c); cr != nil && cr.hasMaxBodyBytes {
+		return cr.maxBodyBytes
+	}
+	return g.cfg.maxBodyBytes
+}
+
+// maxBodyEarlyCheck rejects requests whose declared Content-Length exceeds the
+// effective max_body_bytes cap with 413 Payload Too Large before they can
+// acquire waiting-room, priority-lane, or upstream resources. Chunked and
+// unknown-length bodies are enforced while streaming in proxyForward.
+func (g *generation) maxBodyEarlyCheck(streamRules []pathRule) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if isGuardExemptPath(p) {
+			c.Next()
+			return
+		}
+		for _, rule := range streamRules {
+			if rule.matches(p) {
+				c.Next()
+				return
+			}
+		}
+		limit := g.effectiveMaxBodyBytes(c)
+		if limit > 0 && c.Request.ContentLength > limit {
+			g.a.stats.bodyTooLarge.Add(1)
+			c.Set(ctxSkipWaitingHeaders, true)
+			writeBodyTooLarge(c.Writer, c.Request, g.cfg.apiJSON, limit)
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 // proxyForward marks the request as admitted, picks its upstream (honoring
-// matched declarative SiteConfig.Routes overrides, strip_prefix, and per-route
-// concurrency caps), attaches the resolved client IP, body read deadlines (for
-// non-stream requests), and an edge's claim, and hands it to the proxy.
+// matched declarative SiteConfig.Routes overrides, strip_prefix, per-route
+// concurrency caps, and max_body_bytes), attaches the resolved client IP, body
+// read deadlines and size cap (for non-stream requests), and an edge's claim,
+// and hands it to the proxy.
 func (g *generation) proxyForward(c *gin.Context) {
+	isStream := c.GetBool(ctxIsStream)
+	var bodyLimit int64
+	if !isStream {
+		bodyLimit = g.effectiveMaxBodyBytes(c)
+		if bodyLimit > 0 && c.Request.ContentLength > bodyLimit {
+			g.a.stats.bodyTooLarge.Add(1)
+			c.Set(ctxSkipWaitingHeaders, true)
+			writeBodyTooLarge(c.Writer, c.Request, g.cfg.apiJSON, bodyLimit)
+			c.Abort()
+			return
+		}
+	}
+
 	cr := matchedRouteFrom(c)
 	if cr != nil && cr.sem != nil {
 		if !cr.sem.TryAcquire() {
@@ -267,22 +322,56 @@ func (g *generation) proxyForward(c *gin.Context) {
 		req = r2
 	}
 	req = selectBackendForRequest(req, pool)
+	req = withUpstreamFallback(req, g.upstreamFallbackState(c))
 	req = g.edgeClaim(c, req)
 	if hopIP, ok := hopInClientIP(req.Context()); ok {
 		req = withFastCGIClientIP(req, hopIP.String())
 	} else if ip := clientIPFrom(c); ip.IsValid() {
 		req = withFastCGIClientIP(req, ip.String())
 	}
-	if c.GetBool(ctxIsStream) {
+	if isStream {
 		req = withReqIsStream(req)
-	} else if req.Body != nil && req.Body != http.NoBody && req.ContentLength != 0 {
-		db := newDeadlineBody(c.Writer, req.Body, g.cfg.bodyReadIdleTimeout, g.cfg.maxUploadTime)
+	} else if req.Body != nil && req.Body != http.NoBody && req.ContentLength != 0 &&
+		(g.cfg.bodyReadIdleTimeout > 0 || g.cfg.maxUploadTime > 0 || bodyLimit > 0) {
+		db := newDeadlineBody(c.Writer, req.Body, g.cfg.bodyReadIdleTimeout, g.cfg.maxUploadTime, bodyLimit)
 		defer db.Finish()
 		r2 := req.Clone(req.Context())
 		r2.Body = db
+		if bodyLimit > 0 {
+			r2 = withBodyLimitState(r2, &bodyLimitState{
+				limit:    bodyLimit,
+				apiJSON:  g.cfg.apiJSON,
+				tooLarge: &db.tooLarge,
+			})
+		}
 		req = withFastCGIBodyAbort(r2, db.Abort)
 	}
 	proxy.ServeHTTP(c.Writer, req)
+}
+
+func (g *generation) upstreamFallbackState(c *gin.Context) upstreamFallbackState {
+	st := upstreamFallbackState{
+		app:        g.a,
+		retryAfter: g.cfg.retryAfter,
+	}
+	if c != nil {
+		st.isAgent = c.GetString(ctxAgentKey) != ""
+		st.isUpgrade = c.GetBool(ctxIsStream)
+		if c.Request != nil {
+			if c.Request.Header.Get("Concert-Session") != "" {
+				st.isAgent = true
+			}
+			if strings.EqualFold(c.Request.Header.Get("Upgrade"), "websocket") {
+				st.isUpgrade = true
+			}
+		}
+		if v, ok := c.Get(ctxTrafficClass); ok {
+			if tc, ok := v.(trafficClass); ok {
+				st.trafficClass = tc
+			}
+		}
+	}
+	return st
 }
 
 // concertRecovery catches unexpected request panics while re-panicking

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Parameterized service postrm template (@@STATE_DIR@@).
+# Deletes per-daemon state directory ONLY on explicit Debian purge.
+set -eu
+
+STATE_DIR="@@STATE_DIR@@"
+
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+if [ "${1:-}" = "purge" ] && [ -n "$STATE_DIR" ]; then
+    rm -rf "$STATE_DIR"
+fi

@@ -1,0 +1,55 @@
+name: concert-kv
+arch: ${PKG_ARCH}
+platform: linux
+version: ${CONCERT_PKG_VERSION}
+release: "1"
+section: net
+priority: optional
+maintainer: "Andrei Merlescu <andrei@merlescu.io>"
+description: |
+  Concert 64-shard pure-Go RESP2 KV, Pub/Sub, CRC32 WAL, and replication daemon.
+vendor: YAH SOFTWARE LLC
+homepage: https://github.com/andreimerlescu/concert
+license: Apache-2.0
+
+overrides:
+  rpm:
+    recommends:
+      - concert-selinux
+
+contents:
+  - src: bin/concert-kv-linux-${PKG_ARCH}
+    dst: /usr/bin/concert-kv
+    file_info:
+      mode: 0755
+      owner: root
+      group: root
+  - src: packaging/systemd/concert-kv.service
+    dst: /usr/lib/systemd/system/concert-kv.service
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: packaging/systemd/tmpfiles.d/concert-kv.conf
+    dst: /usr/lib/tmpfiles.d/concert-kv.conf
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: packaging/config/concert-kv.env
+    dst: /etc/concert/concert-kv.env
+    type: config|noreplace
+    file_info:
+      mode: 0640
+      owner: root
+      group: concert-kv
+  - src: LICENSE
+    dst: /usr/share/doc/concert-kv/LICENSE
+    file_info:
+      mode: 0644
+
+scripts:
+  preinstall: packaging/scripts/kv-preinst.sh
+  postinstall: ${PKG_POSTINST}
+  preremove: ${PKG_PRERM}
+  postremove: ${PKG_POSTRM}

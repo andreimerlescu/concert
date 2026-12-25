@@ -1,0 +1,38 @@
+edition: econcert
+fips: false
+workloadKind: StatefulSet
+replicaCount: 2
+service:
+  enableHttps: true
+  enableHttp3Udp: true
+config:
+  upstream: "https://origin-0.origin.svc.cluster.local:8443"
+  hardened: true
+  sharedQueue: true
+secrets:
+  existingSecret: concert-enterprise-secrets
+  portalTlsExistingSecret: concert-portal-tls
+  files:
+    admitSecretKey: admit_secret
+    adminTokensKey: admin_tokens
+    portalUsersKey: portal_users.json
+persistence:
+  enabled: true
+  size: 5Gi
+kv:
+  enabled: true
+  existingSecret: concert-kv-secret
+cache:
+  enabled: true
+  existingSecret: concert-cache-secret
+observability:
+  serviceMonitor:
+    enabled: true
+    bearerTokenSecretName: concert-enterprise-secrets
+  prometheusRule:
+    enabled: true
+  grafanaDashboard:
+    enabled: true
+  otlp:
+    endpoint: "https://otel-collector.monitoring.svc.cluster.local:4318"
+    authHeaderExistingSecret: concert-otlp-secret

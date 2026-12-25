@@ -186,9 +186,7 @@ func TestSetCap_ShrinkUnderLoad_StrictCeiling(t *testing.T) {
 	if p := postDrainPeak.Load(); p > shrunkCap {
 		t.Fatalf("post-drain peak concurrency = %d, exceeded shrunkCap %d", p, shrunkCap)
 	}
-	if got := a.room.Len(); got != 0 {
-		t.Fatalf("final Len() = %d, want 0", got)
-	}
+	waitRoomOccupancyZero(t, a, 2*time.Second)
 }
 
 func TestSetCap_ShrinkViaSettings_PreservesInFlight(t *testing.T) {
@@ -231,7 +229,5 @@ func TestSetCap_ShrinkViaSettings_PreservesInFlight(t *testing.T) {
 
 	close(release)
 	wg.Wait()
-	if a.room.Len() != 0 {
-		t.Fatalf("final Len() = %d, want 0", a.room.Len())
-	}
+	waitRoomOccupancyZero(t, a, 2*time.Second)
 }

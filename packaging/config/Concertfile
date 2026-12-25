@@ -1,0 +1,10 @@
+# /etc/concert/Concertfile — Declarative multi-vhost configuration skeleton.
+# Uncomment and customize before enabling concert.service / wpconcert.service / econcert.service.
+# See docs/OPERATIONS.md and docs/WORDPRESS.md for full syntax.
+#
+# example.com {
+#     upstream http://127.0.0.1:3000
+#     cap 100
+#     max_queue 2000
+#     http3 on
+# }

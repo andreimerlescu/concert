@@ -20,12 +20,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andreimerlescu/concert"
 	"github.com/andreimerlescu/concert/internal/cache"
 )
 
 // Version is the CLI version string reported by -version and may be overridden
 // at build time with -ldflags "-X main.Version=...".
-var Version = "dev"
+var Version = concert.Version()
 
 const (
 	authEnvVar          = "CONCERT_CACHE_SECRET"

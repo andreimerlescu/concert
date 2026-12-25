@@ -41,6 +41,8 @@ php clients/wordpress/src/tests/run.php
 - [Active Cache Purge Setup](docs/cache-purge.md)
 - [Security Architecture](docs/security.md)
 
-## License
+## Author & License
+
+Authored and published by **YAH SOFTWARE LLC** (created by Andrei Merlescu).
 
 Licensed under the [Apache License, Version 2.0](LICENSE).

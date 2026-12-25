@@ -1,0 +1,35 @@
+name: concert-tools
+arch: ${PKG_ARCH}
+platform: linux
+version: ${CONCERT_PKG_VERSION}
+release: "1"
+section: utils
+priority: optional
+maintainer: "Andrei Merlescu <andrei@merlescu.io>"
+description: |
+  Stateless Concert operator and benchmarking CLI tools (concert-client and bench-concert).
+vendor: YAH SOFTWARE LLC
+homepage: https://github.com/andreimerlescu/concert
+license: Apache-2.0
+
+contents:
+  - src: bin/concert-client-linux-${PKG_ARCH}
+    dst: /usr/bin/concert-client
+    file_info:
+      mode: 0755
+      owner: root
+      group: root
+  - src: bin/bench-concert-linux-${PKG_ARCH}
+    dst: /usr/bin/bench-concert
+    file_info:
+      mode: 0755
+      owner: root
+      group: root
+  - src: LICENSE
+    dst: /usr/share/doc/concert-tools/LICENSE
+    file_info:
+      mode: 0644
+  - src: VERSION
+    dst: /usr/share/doc/concert-tools/VERSION
+    file_info:
+      mode: 0644

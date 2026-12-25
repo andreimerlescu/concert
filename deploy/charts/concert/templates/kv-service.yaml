@@ -1,0 +1,39 @@
+{{- if .Values.kv.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "concert.fullname" . }}-kv-headless
+  labels:
+    {{- include "concert.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kv
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: {{ include "concert.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: kv
+  ports:
+    - name: resp
+      port: {{ .Values.kv.port }}
+      targetPort: resp
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "concert.fullname" . }}-kv
+  labels:
+    {{- include "concert.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kv
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "concert.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: kv
+  ports:
+    - name: resp
+      port: {{ .Values.kv.port }}
+      targetPort: resp
+      protocol: TCP
+{{- end }}

@@ -60,6 +60,8 @@ php clients/php/src/Tests/run.php
 - [Vanilla PHP Integration](docs/vanilla-php.md)
 - [Ed25519 `rm1` Signing, Cache Purge, Signals & Crypto Bidding](docs/rm1-and-bidding.md)
 
-## License
+## Author & License
+
+Authored and published by **YAH SOFTWARE LLC** (created by Andrei Merlescu).
 
 Licensed under the [Apache License, Version 2.0](LICENSE).

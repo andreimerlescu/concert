@@ -101,10 +101,19 @@ def main():
         "version": 1,
         "metadata": {
             "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "authors": [
+                {"name": "Andrei Merlescu"},
+            ],
+            "supplier": {
+                "name": "YAH SOFTWARE LLC",
+                "url": ["https://github.com/andreimerlescu/concert"],
+            },
             "component": {
                 "type": "application",
                 "name": comp_name,
                 "version": app_version,
+                "author": "YAH SOFTWARE LLC",
+                "publisher": "YAH SOFTWARE LLC",
                 "licenses": [{"license": {"id": "Apache-2.0"}}],
                 "purl": purl(comp_name, app_version),
             },

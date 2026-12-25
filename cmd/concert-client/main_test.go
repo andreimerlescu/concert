@@ -236,3 +236,18 @@ func TestDirectChallengeAndVerify(t *testing.T) {
 		t.Fatalf("--direct failed: %v", err)
 	}
 }
+
+func TestVersionFlag(t *testing.T) {
+	for _, arg := range []string{"-version", "--version"} {
+		opts, err := parseCLIArgs([]string{arg})
+		if err != nil {
+			t.Fatalf("parseCLIArgs(%q): %v", arg, err)
+		}
+		if !opts.showVersion {
+			t.Fatalf("parseCLIArgs(%q): showVersion = false, want true", arg)
+		}
+		if err := run(context.Background(), []string{arg}, func(string) string { return "" }); err != nil {
+			t.Fatalf("run(%q): %v", arg, err)
+		}
+	}
+}

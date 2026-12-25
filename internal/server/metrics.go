@@ -189,6 +189,7 @@ func (a *app) renderPrometheusMetrics() string {
 	fmt.Fprintf(&b, "concert_upstream_requests_total{status_class=\"5xx\"} %d\n", stats.upstream5xx.Load())
 	writePromMetric(&b, "concert_upstream_errors_total", "counter", "Total upstream transport/circuit errors.", stats.upstreamErrors.Load())
 	writePromMetric(&b, "concert_upstream_body_idle_timeouts_total", "counter", "Total non-stream upstream responses aborted due to response-body idle timeout.", stats.upstreamBodyIdleTimeouts.Load())
+	writePromMetric(&b, "concert_request_body_too_large_total", "counter", "Total proxied requests rejected with 413 Payload Too Large because the request body exceeded max_body_bytes.", stats.bodyTooLarge.Load())
 	stats.upstreamLatency.writePrometheus(&b, "concert_upstream_duration_seconds", "Upstream origin round-trip latency in seconds.")
 
 	writeWordPressMetrics(&b, g, stats)
