@@ -12,27 +12,27 @@ Multi-arch (`linux/amd64`, `linux/arm64`) non-root (`USER 65532:65532`) distrole
 
 ```bash
 # Pull standard Core, WordPress, or Enterprise edition
-docker pull ghcr.io/andreimerlescu/concert:v1.0.0
-docker pull ghcr.io/andreimerlescu/wpconcert:v1.0.0
-docker pull ghcr.io/andreimerlescu/econcert:v1.0.0
+docker pull ghcr.io/andreimerlescu/concert:v1.0.1
+docker pull ghcr.io/andreimerlescu/wpconcert:v1.0.1
+docker pull ghcr.io/andreimerlescu/econcert:v1.0.1
 
 # Pull FIPS 140-3 Linux variants (GOFIPS140=v1.0.0)
-docker pull ghcr.io/andreimerlescu/concert:v1.0.0-fips
-docker pull ghcr.io/andreimerlescu/wpconcert:v1.0.0-fips
-docker pull ghcr.io/andreimerlescu/econcert:v1.0.0-fips
+docker pull ghcr.io/andreimerlescu/concert:v1.0.1-fips
+docker pull ghcr.io/andreimerlescu/wpconcert:v1.0.1-fips
+docker pull ghcr.io/andreimerlescu/econcert:v1.0.1-fips
 
 # Companion daemons & CLIs
-docker pull ghcr.io/andreimerlescu/concert-kv:v1.0.0
-docker pull ghcr.io/andreimerlescu/concert-cache:v1.0.0
-docker pull ghcr.io/andreimerlescu/concert-watchdog:v1.0.0
-docker pull ghcr.io/andreimerlescu/concert-client:v1.0.0
-docker pull ghcr.io/andreimerlescu/bench-concert:v1.0.0
+docker pull ghcr.io/andreimerlescu/concert-kv:v1.0.1
+docker pull ghcr.io/andreimerlescu/concert-cache:v1.0.1
+docker pull ghcr.io/andreimerlescu/concert-watchdog:v1.0.1
+docker pull ghcr.io/andreimerlescu/concert-client:v1.0.1
+docker pull ghcr.io/andreimerlescu/bench-concert:v1.0.1
 ```
 
 Verify container signatures and CycloneDX 1.5 SBOM attestations with Sigstore Cosign keyless OIDC:
 
 ```bash
-DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/andreimerlescu/concert:v1.0.0)"
+DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/andreimerlescu/concert:v1.0.1)"
 
 cosign verify \
   --certificate-identity-regexp '^https://github\.com/andreimerlescu/concert/\.github/workflows/release\.yml@refs/heads/master$' \
@@ -68,11 +68,11 @@ Every formula pins exact GitHub Release URLs and SHA-256 digests from `SHA256SUM
 cosign verify \
   --certificate-identity-regexp '^https://github\.com/andreimerlescu/concert/\.github/workflows/release\.yml@refs/heads/master$' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-  ghcr.io/andreimerlescu/charts/concert:1.0.0
+  ghcr.io/andreimerlescu/charts/concert:1.0.1
 
 # Install Core edition (supply secrets strictly via pre-created Kubernetes Secret)
 helm upgrade --install concert oci://ghcr.io/andreimerlescu/charts/concert \
-  --version 1.0.0 \
+  --version 1.0.1 \
   --namespace concert --create-namespace \
   --set edition=concert \
   --set config.upstream=http://origin.default.svc.cluster.local:3000 \
@@ -80,7 +80,7 @@ helm upgrade --install concert oci://ghcr.io/andreimerlescu/charts/concert \
 
 # Install Enterprise + concert-kv + concert-cache + FIPS + Observability
 helm upgrade --install econcert oci://ghcr.io/andreimerlescu/charts/concert \
-  --version 1.0.0 \
+  --version 1.0.1 \
   --namespace concert --create-namespace \
   --set edition=econcert \
   --set fips=true \
@@ -154,7 +154,7 @@ Two **manual-only** (`workflow_dispatch`) workflows live under `.github/workflow
 
 1. **[`.github/workflows/ci.yml`](../.github/workflows/ci.yml):** Manual verification pipeline — resolves `ref` to an immutable 40-character commit SHA, validates `(os, distro, arch)` compatibility, and runs 3-matrix `go vet`/`go test`/`-race`, `govulncheck`, `scripts/secret-scan.sh`, `scripts/check-selinux-sync.sh`, filtered `make dist` + SBOMs, Homebrew formula rendering + `ruby -c` (when `os=all` and `arch=all`), `nfpm` + clean-room Debian 12 / Ubuntu 24.04 / Rocky 9 install/upgrade/purge tests, `helm lint --strict` + schema negative checks, and native `linux/amd64` / `linux/arm64` Docker build smoke tests for all 8 Dockerfiles.
 2. **[`.github/workflows/release.yml`](../.github/workflows/release.yml):** Manual release & distribution pipeline (adds the `force_release` boolean toggle):
-   - Resolves `ref`, checks out that exact commit, and reads `VERSION` (e.g. `v1.0.0`).
+   - Resolves `ref`, checks out that exact commit, and reads `VERSION` (e.g. `v1.0.1`).
    - **If tag `vX.Y.Z` does not exist yet (or `force_release=true`):** Runs the full verification gate on the selected Linux `amd64`/`arm64` runner(s), creates annotated tag `vX.Y.Z` at the resolved commit, publishes GitHub Release tarballs + 8 SBOMs + SLSA provenance + Cosign signature, then fans out to the channels matching the selected `os`/`distro`/`arch` (GHCR containers, OCI Helm chart, `andreimerlescu/homebrew-tap` when `os=all` and `arch=all`, `.deb`/`.rpm` + `concert-selinux` packages, and GPG-signed APT/DNF GitHub Pages deployment).
    - **If tag `vX.Y.Z` already exists and `force_release=false`:** Skips release publishing and updates rolling `edge` / `sha-<short>` GHCR container tags (when `os != darwin` and `distro` is `all` or `docker`) after passing the verification gate.
 

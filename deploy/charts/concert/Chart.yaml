@@ -2,8 +2,8 @@ apiVersion: v2
 name: concert
 description: Production Helm chart for the Concert FIFO waiting-room reverse proxy suite (concert, wpconcert, econcert, concert-kv, concert-cache).
 type: application
-version: 1.0.0
-appVersion: "v1.0.0"
+version: 1.0.1
+appVersion: "v1.0.1"
 home: https://github.com/andreimerlescu/concert
 sources:
   - https://github.com/andreimerlescu/concert

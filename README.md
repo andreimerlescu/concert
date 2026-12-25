@@ -86,11 +86,11 @@ Concert is distributed across five signed channels (manually dispatched via GitH
   ```
 - **Containers (GHCR multi-arch distroless, Cosign-signed + FIPS variants):**
   ```sh
-  docker pull ghcr.io/andreimerlescu/concert:v1.0.0        # or wpconcert, econcert, concert-kv, concert-cache, concert-watchdog
+  docker pull ghcr.io/andreimerlescu/concert:v1.0.1        # or wpconcert, econcert, concert-kv, concert-cache, concert-watchdog
   ```
 - **Kubernetes (Cosign-signed OCI Helm Chart):**
   ```sh
-  helm upgrade --install concert oci://ghcr.io/andreimerlescu/charts/concert --version 1.0.0
+  helm upgrade --install concert oci://ghcr.io/andreimerlescu/charts/concert --version 1.0.1
   ```
 - **Debian / Ubuntu (Signed APT DEB822 repo) & Rocky / RHEL / Fedora (Signed DNF repo + `concert-selinux`):** See [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#14-debian--ubuntu-deb-signed-apt-repository--deb822).
 - **From source (`go install` / `Makefile`):**
